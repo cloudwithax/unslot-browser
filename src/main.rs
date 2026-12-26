@@ -6,7 +6,7 @@ fn main() {
         target_env = "gnu"
     ))]
     prefer_exclusive_atomics();
-    retsurf::run_app();
+    unslot_browser::run_app();
 }
 
 /// Routes the outline-atomics helpers, which prebuilt std and C++ call, to LL/SC even

@@ -1,12 +1,24 @@
-//! The license and credits page served at `retsurf:about`, readable offline:
-//! the build and its components, the source link, the NOTICE, the README's
+//! The license and credits page served at `unslot:about`, readable offline:
+//! the build and its components, what it is based on, the NOTICE, the README's
 //! Credits list and the full GPL text.
 
 use super::escape;
-use crate::overlay::settings::{NOTICE, about_info};
+
+const NOTICE: &str = include_str!("../../../NOTICE");
+
+/// The parts the build is made of, with the versions `Cargo.lock` names.
+const COMPONENTS: [(&str, &str); 4] = [
+    ("Servo", env!("RETSURF_VER_SERVO")),
+    ("egui", env!("RETSURF_VER_EGUI")),
+    ("surfman", env!("RETSURF_VER_SURFMAN")),
+    ("SDL2", env!("RETSURF_VER_SDL2")),
+];
 
 /// The internal URL the page lives at.
-pub const ABOUT_URL: &str = "retsurf:about";
+pub const ABOUT_URL: &str = "unslot:about";
+
+/// The project this browser is a modified version of.
+pub const UPSTREAM_URL: &str = "https://github.com/mxmgorin/retsurf";
 
 const LICENSE: &str = include_str!("../../../LICENSE");
 const README: &str = include_str!("../../../README.md");
@@ -16,20 +28,18 @@ pub fn is_about(url: &url::Url) -> bool {
 }
 
 pub fn render() -> String {
-    let info = about_info();
-    let components: String = info
-        .components
+    let components: String = COMPONENTS
         .iter()
         .map(|(name, version)| format!("<tr><td>{name}</td><td>{version}</td></tr>"))
         .collect();
     include_str!("assets/about.html")
-        .replace("${version}", info.version)
+        .replace("${version}", env!("RETSURF_VERSION"))
         .replace(
             "${build}",
-            &format!("{}, {}", info.git_hash, info.build_date),
+            concat!(env!("RETSURF_GIT_HASH"), ", ", env!("RETSURF_BUILD_DATE")),
         )
         .replace("${components}", &components)
-        .replace("${source}", env!("CARGO_PKG_REPOSITORY"))
+        .replace("${upstream}", UPSTREAM_URL)
         .replace("${notice}", &escape(NOTICE))
         .replace("${credits}", &credits(README))
         .replace("${license}", &escape(LICENSE))

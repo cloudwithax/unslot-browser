@@ -5,7 +5,6 @@
 #[cfg(all(feature = "software", feature = "webgl", target_os = "linux"))]
 mod readback;
 mod sdl;
-pub mod shaders;
 #[cfg(feature = "software")]
 mod swgl;
 /// The composite path is EGL-only: free unix and Android have an EGL backend in

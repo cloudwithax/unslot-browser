@@ -1,22 +1,25 @@
 #!/usr/bin/env bash
-# Cross-build the aarch64 handheld binaries as the Linux ARM workflow does, into
-# dist/arm64/.
+# Cross-build the aarch64 handheld binaries into dist/arm64/.
 #
 #   tools/arm64/build.sh [variant...]    # default: aarch64, the handheld binary
-#   tools/arm64/build.sh universal       # the generic non-PortMaster binary
+#   tools/arm64/build.sh universal       # the generic binary
 #
 # Caches live outside the repo: container-root files stay out of host builds.
 # RETSURF_ARM64_LTO=thin links in less RAM for a slower binary; RETSURF_ARM64_OPT
-# sets the opt-level. Defaults match CI.
+# sets the opt-level. RETSURF_ARM64_JOBS=1 is one job at a time, and
+# RETSURF_ARM64_IMPORT=20 inlines less across crates at the link (LLVM's default is
+# 100); together with thin they hold the link under 4 GB.
 set -euo pipefail
 
 target=aarch64-unknown-linux-gnu
 libdir=aarch64-linux-gnu
 
-image=retsurf-arm64-cross
+image=unslot-browser-arm64-cross
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-cache=${RETSURF_ARM64_CACHE:-$HOME/.cache/retsurf-arm64}
+cache=${RETSURF_ARM64_CACHE:-$HOME/.cache/unslot-browser-arm64}
+# The unslot tree beside this one: Cargo.toml names its crates as ../unslot.
+unslot=$(cd "$repo/../unslot" && pwd)
 floor=$(cat "$here/glibc-floor")
 
 variants=("$@")
@@ -44,6 +47,7 @@ fi
 # --network host: the default bridge is not always routed out.
 docker run --rm -i --network host \
   -v "$repo":/repo \
+  -v "$unslot":/unslot:ro \
   "${servo_mount[@]}" \
   "${surfman_mount[@]}" \
   -v "$cache/target":/target \
@@ -51,6 +55,7 @@ docker run --rm -i --network host \
   -e CARGO_TARGET_DIR=/target -e CARGO_HOME=/cargo -e RUSTUP_HOME=/cargo \
   -e "TARGET=$target" -e "LIBDIR=$libdir" -e "FLOOR=$floor" \
   -e "LTO=${RETSURF_ARM64_LTO:-fat}" -e "OPT=${RETSURF_ARM64_OPT:-3}" \
+  -e "CARGO_BUILD_JOBS=${RETSURF_ARM64_JOBS:-$(nproc)}" -e "IMPORT=${RETSURF_ARM64_IMPORT:-100}" \
   -e "HOST_UID=$(id -u)" -e "HOST_GID=$(id -g)" \
   -e "VARIANTS=${variants[*]}" \
   "$image" bash -euxs <<'CONTAINER'
@@ -93,7 +98,7 @@ docker run --rm -i --network host \
     export PKG_CONFIG_ALLOW_CROSS=1
     export PKG_CONFIG_LIBDIR="/usr/lib/$LIBDIR/pkgconfig:/usr/share/pkgconfig"
 
-    # CI's release settings, outside Cargo.toml to keep local release builds fast.
+    # The release settings, outside Cargo.toml to keep local release builds fast.
     export CARGO_PROFILE_RELEASE_LTO="$LTO"
     export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
 
@@ -107,7 +112,7 @@ docker run --rm -i --network host \
         *) echo "unknown variant: $variant" >&2; exit 2 ;;
       esac
 
-      # Unwinding in `universal` serves Servo's worker panics; retsurf catches none.
+      # Unwinding in `universal` serves Servo's worker panics; this program catches none.
       export CARGO_PROFILE_RELEASE_PANIC="$panic"
 
       # Text is demand-paged off the card the device swaps to: --gc-sections drops
@@ -123,25 +128,26 @@ docker run --rm -i --network host \
       export CXXFLAGS_aarch64_unknown_linux_gnu="$CFLAGS_aarch64_unknown_linux_gnu"
       export CARGO_PROFILE_RELEASE_OPT_LEVEL="$OPT"
 
-      cargo build --release --target "$TARGET" $features
-      out="/target/$TARGET/release/retsurf"
-      aarch64-linux-gnu-strip -o "/repo/dist/arm64/retsurf.$variant" "$out"
+      cargo rustc --release --target "$TARGET" $features --bin unslot-browser \
+        -- -C "llvm-args=-import-instr-limit=$IMPORT"
+      out="/target/$TARGET/release/unslot-browser"
+      aarch64-linux-gnu-strip -o "/repo/dist/arm64/unslot-browser.$variant" "$out"
 
-      file "/repo/dist/arm64/retsurf.$variant"
-      aarch64-linux-gnu-readelf -d "/repo/dist/arm64/retsurf.$variant" | grep NEEDED
+      file "/repo/dist/arm64/unslot-browser.$variant"
+      aarch64-linux-gnu-readelf -d "/repo/dist/arm64/unslot-browser.$variant" | grep NEEDED
       # The device loader refuses symbols above the floor.
-      newer=$(aarch64-linux-gnu-readelf -V "/repo/dist/arm64/retsurf.$variant" \
+      newer=$(aarch64-linux-gnu-readelf -V "/repo/dist/arm64/unslot-browser.$variant" \
         | grep -o "GLIBC_2\.[0-9]*" | sort -uV \
         | awk -F. -v f="${FLOOR#2.}" "\$2 > f" | tr "\n" " ")
-      [ -z "$newer" ] || { echo "retsurf.$variant requires $newer; the floor is GLIBC_$FLOOR" >&2; exit 1; }
+      [ -z "$newer" ] || { echo "unslot-browser.$variant requires $newer; the floor is GLIBC_$FLOOR" >&2; exit 1; }
       # The C++ runtime carries no GLIBC_ version for the check above to catch.
-      if aarch64-linux-gnu-readelf -d "/repo/dist/arm64/retsurf.$variant" | grep -q "NEEDED.*libstdc++"; then
-        echo "retsurf.$variant links libstdc++ dynamically; it has to be static here" >&2
+      if aarch64-linux-gnu-readelf -d "/repo/dist/arm64/unslot-browser.$variant" | grep -q "NEEDED.*libstdc++"; then
+        echo "unslot-browser.$variant links libstdc++ dynamically; it has to be static here" >&2
         exit 1
       fi
 
       # Variants differ only in codegen flags; cargo would reuse the last binary.
-      cargo clean --release --target "$TARGET" -p retsurf
+      cargo clean --release --target "$TARGET" -p unslot-browser
     done
 
     # The caches too: the host cannot delete container-root build state.

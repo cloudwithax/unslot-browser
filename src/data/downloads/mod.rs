@@ -3,7 +3,7 @@
 //! browser denies navigations to file-like URLs (see [`crate::browser`]) and the main loop
 //! hands them here. Fetching runs on background threads (see [`worker`]); finished entries
 //! persist to `downloads.toml` (see [`store`]), active ones don't survive a restart. Owns
-//! the entry list and the Hub's highlighted row; [`crate::ui`] renders it.
+//! the entry list and the highlighted row; [`crate::shell`] renders it.
 
 mod naming;
 mod store;
@@ -96,8 +96,6 @@ pub struct Downloads {
     publish: bool,
     /// The browser's UA string, sent by the workers' fetches.
     pub user_agent: String,
-    /// Highlighted row in the Hub's Downloads section.
-    cursor: crate::data::ListCursor,
     /// Bytes saved by downloads that ended while others still ran; [`Progress`]
     /// counts them until the last one ends.
     batch_saved: u64,
@@ -113,7 +111,6 @@ impl Downloads {
             user_agent,
             // Row 0 is the "Clear finished" action (like History's "Clear all"),
             // so it stays reachable without a mouse; entries follow it.
-            cursor: crate::data::ListCursor::with_action(),
             batch_saved: 0,
         };
         // A folder only staging files is ours alone: what a killed run left there
@@ -299,12 +296,6 @@ impl Downloads {
         &self.items
     }
 
-    /// The highlighted row in the Hub's Downloads section: the entries at
-    /// `0..items.len()`, then the "Clear finished" row.
-    pub fn selected(&self) -> usize {
-        self.cursor.selected(self.items.len())
-    }
-
     /// The downloads in flight, or `None` without any.
     pub fn progress(&self) -> Option<Progress> {
         let mut progress = Progress {
@@ -323,31 +314,6 @@ impl Downloads {
         (progress.active > 0).then_some(progress)
     }
 
-    pub fn has_finished(&self) -> bool {
-        self.items.iter().any(|d| !d.is_active())
-    }
-
-    /// Whether the "Clear finished" row is highlighted. Only meaningful while
-    /// there are entries (the row isn't shown otherwise).
-    pub fn clear_selected(&self) -> bool {
-        self.cursor.on_action_row(self.items.len())
-    }
-
-    /// Reset the highlight to the top (called when the Hub opens).
-    pub fn reset(&mut self) {
-        self.cursor.reset();
-    }
-
-    /// Move the highlight by `dy` rows, past either end to the other.
-    pub fn move_sel(&mut self, dy: i32) {
-        self.cursor.move_sel(dy, self.items.len());
-    }
-
-    /// Put the highlight on row `index`, counted as [`Self::move_sel`] does.
-    pub fn select(&mut self, index: usize) {
-        self.cursor.select(index, self.items.len());
-    }
-
     /// The address of the entry at `index` when it failed, to fetch again.
     pub fn failed_url(&self, index: usize) -> Option<&str> {
         let d = self.items.get(index)?;
@@ -358,14 +324,6 @@ impl Downloads {
     pub fn saved_path(&self, index: usize) -> Option<&str> {
         let d = self.items.get(index)?;
         matches!(d.state, State::Done).then_some(d.path.as_str())
-    }
-
-    /// The highlighted entry's index, `None` on the "Clear finished" row and
-    /// in an empty list.
-    pub fn selected_entry(&self) -> Option<usize> {
-        self.cursor
-            .entry_index()
-            .filter(|&at| at < self.items.len())
     }
 
     /// Cancel the entry if still active (it stays, turning Failed once the worker
@@ -380,28 +338,7 @@ impl Downloads {
             return;
         }
         self.items.remove(index);
-        self.clamp_selected();
         store::save(&self.items);
-    }
-
-    pub fn remove_selected(&mut self) {
-        if let Some(i) = self.cursor.entry_index() {
-            self.remove(i);
-        }
-    }
-
-    /// Drop all finished entries (active ones stay); persists.
-    pub fn clear_finished(&mut self) {
-        let before = self.items.len();
-        self.items.retain(|d| d.is_active());
-        if self.items.len() != before {
-            self.clamp_selected();
-            store::save(&self.items);
-        }
-    }
-
-    fn clamp_selected(&mut self) {
-        self.cursor.clamp(self.items.len());
     }
 }
 

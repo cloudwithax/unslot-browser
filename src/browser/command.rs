@@ -9,7 +9,7 @@ pub enum BrowserCommand {
     Forward,
     Reload,
     Load,
-    /// Navigate the active tab to the configured home page (`[home] page`).
+    /// Navigate the active tab to the home page.
     Home,
     /// Toggle reader mode on the active page (see [`super::reader`]).
     Reader,
@@ -28,13 +28,11 @@ const ZOOM_LADDER: &[f32] = &[
 
 impl AppBrowser {
     pub fn execute_command(&mut self, command: &BrowserCommand, config: &AppConfig) {
-        let kiosk = self.inner.kiosk_hosts.borrow().is_some();
-        if kiosk && !matches!(command, BrowserCommand::ExitFullscreen) {
-            return;
-        }
         match command {
             BrowserCommand::Back => _ = self.inner.active_webview().map(|x| x.go_back(1)),
-            BrowserCommand::Forward => _ = self.inner.active_webview().map(|x| x.go_forward(1)),
+            BrowserCommand::Forward => {
+                _ = self.inner.active_webview().map(|x| x.go_forward(1));
+            }
             // A placeholder reloads the page it stands for.
             BrowserCommand::Reload if self.retry_unloaded(config) => {}
             BrowserCommand::Reload => {
@@ -89,13 +87,9 @@ impl AppBrowser {
     /// `LoadStatus::Started` only for page-initiated navigations, and back /
     /// forward reuse the session-history document with no load at all.
     pub(super) fn mark_loading(&self) {
-        let now = self.inner.in_force();
         let active = self.inner.active.get();
         if let Some(tab) = self.inner.tabs.borrow_mut().get_mut(active) {
             tab.state.loading = true;
-            if let Some(loaded) = &mut tab.state.loaded {
-                loaded.reload(&now);
-            }
             // Not left to Servo's notify: a page that never sends it would hide
             // the chrome for the rest of the session.
             tab.state.fullscreen = false;
@@ -109,7 +103,7 @@ impl AppBrowser {
         let search = config.browser.search_url();
         match command {
             BrowserCommand::Load => try_into_url(self.state().address(), search),
-            BrowserCommand::Home => try_into_url(&config.home.page, search),
+            BrowserCommand::Home => try_into_url(super::HOME_URL, search),
             _ => None,
         }
     }

@@ -254,6 +254,9 @@ impl Player for SdlPlayer {
             // The element cancels the fetch on this; the decoder refetches at the
             // head once it drains. The refused chunk is re-downloaded then.
             stream.stalled = true;
+            drop(stream);
+            // A read waiting past the head has to ask for its own fetch now.
+            self.shared.bytes_cv.notify_all();
             return Err(PlayerError::EnoughData);
         }
         stream.data.extend_from_slice(&data);

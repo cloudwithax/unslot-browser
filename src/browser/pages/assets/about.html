@@ -3,31 +3,34 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>About retsurf</title>
+  <title>About unslot browser</title>
   <style>
-    html { background: #0d191e; }
-    body { margin: 0 auto; padding: 16px; max-width: 760px; color: #d6d8dc; font: 15px/1.5 sans-serif; }
-    h1 { margin: 0 0 4px; color: #fff; font-size: 22px; }
-    h2 { margin: 24px 0 8px; color: #20ccb1; font-size: 15px; }
-    a { color: #20ccb1; }
-    .dim { color: #879195; }
+    html { background: #1a1816; }
+    body { margin: 0 auto; padding: 16px; max-width: 760px; color: #d8d5cc; font: 15px/1.5 sans-serif; }
+    h1 { margin: 0 0 4px; color: #f6f4ef; font-size: 22px; }
+    h2 { margin: 24px 0 8px; color: #f6f4ef; font-size: 15px; }
+    a { color: #f6f4ef; }
+    .dim { color: #9a9aa4; }
     table { border-collapse: collapse; }
     td { padding: 2px 24px 2px 0; }
-    td + td { color: #20ccb1; }
+    td + td { color: #f6f4ef; }
     pre { margin: 0; white-space: pre-wrap; font: 12px/1.45 monospace; }
     ul { margin: 0; padding-left: 20px; }
     li { margin: 4px 0; }
   </style>
 </head>
 <body>
-  <h1>retsurf ${version}</h1>
+  <h1>unslot browser ${version}</h1>
   <div class="dim">${build}</div>
 
   <h2>Components</h2>
   <table>${components}</table>
 
-  <h2>Source code</h2>
-  <a href="${source}">${source}</a>
+  <h2>Based on</h2>
+  <p>A modified version of <a href="${upstream}">retsurf</a>, a web browser for handhelds.<br>
+  Copyright (C) 2025-2026 Maxim Gorin (mxmgorin). It keeps the engine work and
+  replaces the interface with unslot's own. It is not made or endorsed by the
+  authors of retsurf.</p>
 
   <h2>License</h2>
   <pre>${notice}</pre>

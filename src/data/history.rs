@@ -1,7 +1,7 @@
 //! Visit history: a capped, most-recent-first list of visited URLs (each with a
 //! visit timestamp) persisted to `history.toml` in the user data dir. Recording
 //! can be disabled and the cap configured via `[history]` in the config file (see
-//! [`crate::config`]). The Hub (see [`crate::overlay::hub`]) renders it; the
+//! [`crate::config`]). [`crate::shell`] renders it; the
 //! central router drives selection / open / delete / clear.
 
 use crate::browser::HOME_URL;
@@ -35,9 +35,6 @@ pub struct History {
     enabled: bool,
     /// Cap on retained entries; oldest are dropped past this.
     max_entries: usize,
-    /// Highlighted row in the Hub's History section. Row 0 is the "Clear all"
-    /// reserved row, so the cursor carries a reserve of 1.
-    cursor: super::ListCursor,
     /// Set by [`Self::record`], cleared by a successful [`Self::save`]. Lets the
     /// disk write be deferred and coalesced, instead of rewriting the whole file
     /// on every page load.
@@ -55,20 +52,7 @@ impl History {
             entries,
             enabled: cfg.enabled,
             max_entries: cfg.max_entries,
-            cursor: super::ListCursor::with_action(),
             dirty: false,
-        }
-    }
-
-    /// Adopt edited `[history]` settings live (settings overlay). A shrunk cap
-    /// trims the stored list right away, mirroring [`Self::load`].
-    pub fn set_config(&mut self, cfg: &HistoryConfig) {
-        self.enabled = cfg.enabled;
-        self.max_entries = cfg.max_entries;
-        if self.entries.len() > self.max_entries {
-            self.entries.truncate(self.max_entries);
-            self.clamp_selected();
-            self.save();
         }
     }
 
@@ -86,7 +70,7 @@ impl History {
 
     /// Write pending changes to disk if any. Called on Hub close, on a periodic
     /// throttle while the loop is already awake, and at shutdown (see
-    /// [`crate::app`]) — `record` itself only marks `dirty`.
+    /// [`crate::shell`]) — `record` itself only marks `dirty`.
     pub fn flush(&mut self) {
         if self.dirty {
             self.save();
@@ -95,18 +79,6 @@ impl History {
 
     pub fn entries(&self) -> &[Entry] {
         &self.entries
-    }
-
-    /// The highlighted row in the Hub's History section: the entries at
-    /// `0..entries.len()`, then the "Clear all" row.
-    pub fn selected(&self) -> usize {
-        self.cursor.selected(self.entries.len())
-    }
-
-    /// Whether the "Clear all" row is highlighted. Only meaningful while there
-    /// are entries (the row isn't shown otherwise).
-    pub fn clear_selected(&self) -> bool {
-        self.cursor.on_action_row(self.entries.len())
     }
 
     /// Record a visit: most-recent-first, de-duplicated (a revisit moves to the
@@ -135,7 +107,6 @@ impl History {
             },
         );
         self.entries.truncate(self.max_entries);
-        self.clamp_selected();
         self.dirty = true;
     }
 
@@ -151,40 +122,10 @@ impl History {
         }
     }
 
-    /// Reset the highlight to the first entry when the Hub opens.
-    pub fn reset(&mut self) {
-        self.cursor.reset();
-    }
-
-    /// Move the highlight by `dy` rows, past either end to the other.
-    pub fn move_sel(&mut self, dy: i32) {
-        self.cursor.move_sel(dy, self.entries.len());
-    }
-
-    /// Put the highlight on row `index`, counted as [`Self::move_sel`] does.
-    pub fn select(&mut self, index: usize) {
-        self.cursor.select(index, self.entries.len());
-    }
-
-    pub fn selected_url(&self) -> Option<String> {
-        self.cursor
-            .entry_index()
-            .and_then(|i| self.entries.get(i))
-            .map(|e| e.url.clone())
-    }
-
-    /// Remove the highlighted entry; persists. No-op on the "Clear all" row.
-    pub fn remove_selected(&mut self) {
-        if let Some(i) = self.cursor.entry_index() {
-            self.remove(i);
-        }
-    }
-
     /// Remove the entry at `index` (if in range); persists.
     pub fn remove(&mut self, index: usize) {
         if index < self.entries.len() {
             self.entries.remove(index);
-            self.clamp_selected();
             self.save();
         }
     }
@@ -195,12 +136,7 @@ impl History {
             return;
         }
         self.entries.clear();
-        self.cursor.reset();
         self.save();
-    }
-
-    fn clamp_selected(&mut self) {
-        self.cursor.clamp(self.entries.len());
     }
 }
 
@@ -213,7 +149,6 @@ mod tests {
             entries: Vec::new(),
             enabled: true,
             max_entries: 10,
-            cursor: super::super::ListCursor::with_action(),
             dirty: false,
         }
     }

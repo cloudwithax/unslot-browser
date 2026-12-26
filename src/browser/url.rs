@@ -57,6 +57,18 @@ fn try_as_search_page(request: &str, searchpage: &str) -> Option<Url> {
     Url::parse(&searchpage.replace(QUERY_MARK, &query)).ok()
 }
 
+/// The site `url` is on: its lowercase host without a leading `www.`, for
+/// `http(s)` only.
+pub fn host_key(url: &str) -> Option<String> {
+    let url = url::Url::parse(url).ok()?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    let host = url.host_str()?.to_ascii_lowercase();
+    let host = host.strip_prefix("www.").unwrap_or(&host);
+    (!host.is_empty()).then(|| host.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

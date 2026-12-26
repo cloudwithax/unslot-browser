@@ -232,21 +232,6 @@ pub fn code_for_char(c: char) -> keyboard_types::Code {
     }
 }
 
-/// The `code` for a named key. Most spell theirs the same, but a modifier's key
-/// is `Control` where its code names a side — and a keyboard that has one of
-/// each has to pick, so it picks the left.
-pub fn code_for_named(name: &str) -> keyboard_types::Code {
-    use keyboard_types::Code;
-    use std::str::FromStr;
-    match name {
-        "Control" => Code::ControlLeft,
-        "Shift" => Code::ShiftLeft,
-        "Alt" => Code::AltLeft,
-        "Meta" => Code::MetaLeft,
-        _ => Code::from_str(name).unwrap_or(Code::Unidentified),
-    }
-}
-
 /// A keyboard event for a named key (Enter, Backspace, …).
 pub fn named_keyboard_event(
     key: keyboard_types::NamedKey,
@@ -263,23 +248,9 @@ pub fn named_keyboard_event(
 
 #[cfg(test)]
 mod tests {
-    use super::{code_for_char, code_for_named, location_for, typed_key};
+    use super::{code_for_char, location_for, typed_key};
     use keyboard_types::{Code, Key, Location, NamedKey};
     use sdl2::keyboard::Mod;
-
-    /// A modifier is the one named key whose `code` is not its own spelling:
-    /// the key is `Control`, the code names a side. A map that wrote the name
-    /// through would leave a game reading `e.code` with nothing.
-    #[test]
-    fn a_modifier_takes_a_side_and_every_other_named_key_its_own_spelling() {
-        assert_eq!(code_for_named("Control"), Code::ControlLeft);
-        assert_eq!(code_for_named("Shift"), Code::ShiftLeft);
-        assert_eq!(code_for_named("Alt"), Code::AltLeft);
-        assert_eq!(code_for_named("Meta"), Code::MetaLeft);
-        assert_eq!(code_for_named("F5"), Code::F5);
-        assert_eq!(code_for_named("PageDown"), Code::PageDown);
-        assert_eq!(code_for_named("Nonsense"), Code::Unidentified);
-    }
 
     /// The side is in the code, so the location has to agree with it — a real
     /// keyboard never reports `ShiftLeft` from the standard location.

@@ -1,6 +1,6 @@
 //! Numeric ranges for the clampable config fields, owned here in the config
 //! layer and read by both `AppConfig::sanitize` (which clamps a hand-edited
-//! `retsurf.toml`) and the settings GUI's sliders ([`crate::overlay::settings`]).
+//! `config.toml`) and the settings screen ([`crate::shell`]).
 //! Defining each range once keeps the two from drifting — before, every min/max
 //! was spelled in both places by hand.
 //!
@@ -44,26 +44,6 @@ pub const HEIGHT: IntBounds = IntBounds {
     min: 144,
     max: 2160,
 };
-/// How far the UI zoom may be pushed either side of the fit to the panel.
-/// Relative, since the chrome already sizes itself to the screen it is on.
-pub const SCALE: FloatBounds = FloatBounds {
-    min: 0.6,
-    max: 1.6,
-    default: 1.0,
-};
-/// Both the settings step and the grid the zoom snaps to: a press that landed
-/// back on the zoom it left would do nothing.
-pub const SCALE_STEP: f64 = 0.05;
-/// A share of full opacity.
-pub const DRAWER_OPACITY: FloatBounds = FloatBounds {
-    min: 0.0,
-    max: 1.0,
-    default: 1.0,
-};
-pub const CURSOR_LINGER_MS: IntBounds = IntBounds {
-    min: 0,
-    max: 10_000,
-};
 /// `0` is uncapped, which only a renderer paced by something else can afford.
 pub const MAX_FPS: IntBounds = IntBounds { min: 0, max: 120 };
 
@@ -102,10 +82,6 @@ pub const NAV_THRESHOLD: FloatBounds = FloatBounds {
 };
 pub const NAV_INITIAL_DELAY_MS: IntBounds = IntBounds { min: 50, max: 1000 };
 pub const NAV_REPEAT_MS: IntBounds = IntBounds { min: 20, max: 500 };
-pub const HOLD_MS: IntBounds = IntBounds {
-    min: 100,
-    max: 2000,
-};
 
 // Content
 pub const HISTORY_MAX: IntBounds = IntBounds { min: 0, max: 1000 };

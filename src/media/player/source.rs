@@ -8,6 +8,11 @@ use symphonia::core::io::MediaSource;
 
 use super::shared::{Shared, lock, wait};
 
+/// A read this far past the head waits for the running fetch instead of starting
+/// another: mp4 keeps sound and picture in alternating chunks, and a refetch per
+/// chunk costs a round trip each and drops the bytes the other track still needs.
+const WAIT_AHEAD_BYTES: u64 = 1024 * 1024;
+
 /// The blocking byte source symphonia reads the resource through. Absence is
 /// resolved at `read`: block if the live fetch will deliver it, otherwise run the
 /// `SeekData` handshake. `io::Seek` only moves the cursor.
@@ -78,14 +83,13 @@ impl io::Read for ByteReader {
                 return Ok(n);
             }
 
-            if stream.read_pos == head {
-                if stream.eos {
-                    return Ok(0);
-                }
-                if !stream.stalled {
-                    stream = wait(&self.shared.bytes_cv, stream);
-                    continue;
-                }
+            if stream.read_pos == head && stream.eos {
+                return Ok(0);
+            }
+            let ahead = stream.read_pos >= head && stream.read_pos - head <= WAIT_AHEAD_BYTES;
+            if ahead && !stream.eos && !stream.stalled {
+                stream = wait(&self.shared.bytes_cv, stream);
+                continue;
             }
 
             // A jump outside the region, or a dry head whose fetch we stalled.

@@ -1,15 +1,13 @@
 [package]
-name = "retsurf"
+name = "unslot-browser"
 version.workspace = true
 edition.workspace = true
 authors = ["Maxim Gorin"]
-description = "A web browser for handhelds and beyond, built on Servo, the independent Rust engine"
+description = "unslot's web browser, built on Servo; based on retsurf by Maxim Gorin"
 license.workspace = true
-repository = "https://github.com/mxmgorin/retsurf"
-homepage = "https://retsurf.app"
+publish = false
 
 [workspace]
-members = ["android/lib"]
 
 [workspace.package]
 version = "0.14.0"
@@ -40,37 +38,30 @@ llsc-atomics = []
 [dependencies]
 adblock = "0.13"
 base64 = "0.23"
-brotli-decompressor = "5"
 # Same version as Servo's, so Destination is one type.
 content-security-policy = "0.9"
 dpi = "0.1.2"
-# Fork: upstream's release is on an older egui.
-egui-phosphor = { git = "https://github.com/mxmgorin/egui-phosphor", rev = "2450b628806faca64859caae129972852216c2b1", default-features = false, features = ["bold", "fill"] }
 egui-sdl2 = { version = "0.12.2", default-features = false, features = ["glow-backend"] }
 env_logger = "0.11.8"
 euclid = "0.22"
-flate2 = "1"
+# The version slot-ui draws its text with.
+fontdue = "0.9"
 gleam = "0.15"
 glow = "0.17"
 # Same version as Servo's, so HeaderMap and StatusCode are one type.
 http = "1"
-# Its sdl2 must match ours, so pad and key types are one set.
-inputbind = { git = "https://github.com/mxmgorin/inputbind", rev = "e33376b103bc49ea450eec54c251dfcdb251eb8b" }
 keyboard-types = "0.8.1"
 log = "0.4.28"
-mime_guess = "2"
 # Builds with cc alone, so it cross-compiles with a plain toolchain.
 openh264 = "0.9.8"
 percent-encoding = "2.3"
 png = "0.18"
-resvg = "0.48.1"
 # No `fft_resampler`: polynomial resampling keeps CPU cost low.
 rubato = { version = "5", default-features = false }
 rust-embed = "8.7.2"
 rustls = { version = "0.23.32", features = ["ring"] }
 sdl2 = { version = "0.38.0", default-features = false }
 sdl2-keyboard-types = "0.1.0"
-semver = "1"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1"
 servo = { git = "https://github.com/mxmgorin/servo", tag = "retsurf-main-0.14.0", default-features = false, features = ["bundled_freetype", "clipboard", "gamepad", "js_jit", "subtlecrypto"] }
@@ -78,7 +69,12 @@ servo-base = { git = "https://github.com/mxmgorin/servo", tag = "retsurf-main-0.
 servo-malloc-size-of = { git = "https://github.com/mxmgorin/servo", tag = "retsurf-main-0.14.0" }
 servo-media = { git = "https://github.com/mxmgorin/servo", tag = "retsurf-main-0.14.0" }
 servo-media-dummy = { git = "https://github.com/mxmgorin/servo", tag = "retsurf-main-0.14.0" }
-sha2 = "0.11"
+# unslot's own drawing: its lists, menus, keyboard, footer and fonts.
+slot-gfx = { path = "../unslot/crates/slot-gfx", default-features = false, features = ["test-support"] }
+slot-input = { path = "../unslot/crates/slot-input" }
+slot-power = { path = "../unslot/crates/slot-power" }
+slot-store = { path = "../unslot/crates/slot-store" }
+slot-ui = { path = "../unslot/crates/slot-ui" }
 surfman = "0.14"
 # Same release as Servo's webrender, which picks its software paths by renderer name.
 swgl = { version = "0.70", optional = true }
@@ -90,11 +86,8 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 url = "2.5.7"
 # Default features carry the SIMD paths: conversion runs every frame.
 yuv = "0.8"
-# Only deflate: its flate2 backend keeps ARM cross-builds C-free.
-zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
-brotli = "8"
 
 [target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
 libc = "0.2"
@@ -106,7 +99,7 @@ jni = "0.22"
 # Same source as `servo`, or two copies each define the global allocator.
 servo-allocator = { git = "https://github.com/mxmgorin/servo", tag = "retsurf-main-0.14.0", features = ["use-jemalloc"] }
 
-# CI sets lto, codegen-units and panic per target through CARGO_PROFILE_RELEASE_*.
+# tools/arm64/build.sh sets lto, codegen-units and panic per target through CARGO_PROFILE_RELEASE_*.
 [profile.release]
 # Local and Android builds have no strip step of their own.
 strip = true
@@ -121,3 +114,5 @@ opt-level = 3
 
 [patch.crates-io]
 surfman = { git = "https://github.com/mxmgorin/surfman", tag = "retsurf-main-0.11.0" }
+# Unchanged 0.70.1 but for one texture size; see TextureCacheConfig::DEFAULT.
+webrender = { path = "vendor/webrender" }

@@ -12,11 +12,11 @@ pub fn device_scale() -> Option<f32> {
         .map(|s| s.clamp(0.5, 6.0))
 }
 
-/// The per-user data directory (with a trailing separator) where retsurf keeps
+/// The per-user data directory (with a trailing separator) where the browser keeps
 /// its writable files — config, history/bookmarks, cookies, the adblock cache.
 /// `RETSURF_DATA_DIR` overrides it (created on demand — handy for a portable
 /// install or to keep several profiles apart); otherwise it's SDL's
-/// `SDL_GetPrefPath` (e.g. `~/.local/share/mxmgorin/retsurf/` on Linux), which
+/// `SDL_GetPrefPath` (e.g. `~/.local/share/unslot/browser/` on Linux), which
 /// is guaranteed writable and created on demand. Falls back to the working
 /// directory if SDL can't provide a pref path.
 pub fn data_dir() -> String {
@@ -29,7 +29,7 @@ pub fn data_dir() -> String {
             return format!("{dir}/");
         }
     }
-    match sdl2::filesystem::pref_path("mxmgorin", "retsurf") {
+    match sdl2::filesystem::pref_path("unslot", "browser") {
         Ok(dir) => dir,
         Err(e) => {
             log::warn!("could not resolve preferences directory ({e}); using working directory");
@@ -39,7 +39,7 @@ pub fn data_dir() -> String {
 }
 
 /// Subdirectory of [`data_dir`] holding the site data Servo itself manages —
-/// cookies, localStorage, HSTS. Kept separate from retsurf's own files (config,
+/// cookies, localStorage, HSTS. Kept separate from the browser's own files (config,
 /// history, bookmarks) so the data dir stays legible. Created on demand; passed
 /// to Servo as its `storage_directory` (see [`crate::browser`]).
 pub fn servo_data_dir() -> String {

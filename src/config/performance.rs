@@ -83,7 +83,7 @@ impl Default for PerformanceConfig {
             max_tabs: TabCap::Auto,
             layout_threads: 0,
             worker_pool_max: 0,
-            cpu_boost_on_load: false,
+            cpu_boost_on_load: true,
             swap_tuning: false,
             memory_guard: true,
             memory_guard_floor_mb: 0,

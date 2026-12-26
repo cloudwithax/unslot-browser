@@ -1,7 +1,7 @@
-use super::{CompositeTiming, WindowBackend, apply_feathering, build_window, set_window_icon};
+use super::{WindowBackend, apply_feathering, build_window};
 use crate::config::DisplayConfig;
 use crate::platform::render::{BYTES_PER_PIXEL, SwglRenderingContext};
-use egui_sdl2::{EguiCanvas, EventResponse, egui};
+use egui_sdl2::{EguiCanvas, egui};
 use sdl2::VideoSubsystem;
 use sdl2::pixels::{Color, PixelFormatEnum};
 use sdl2::rect::Rect;
@@ -9,7 +9,7 @@ use sdl2::render::{BlendMode, Canvas, Texture, WindowCanvas};
 use sdl2::surface::{Surface, SurfaceContext};
 use servo::RenderingContext;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// swgl outputs BGRA bytes — SDL's `ARGB8888` — so composing in the same format
 /// keeps the page blit a straight row copy.
@@ -95,8 +95,7 @@ impl SoftwareBackend {
         let fixed_size = eink.as_ref().map(|panel| (panel.width, panel.height));
         #[cfg(not(feature = "eink"))]
         let fixed_size = None;
-        let mut window = build_window(video_subsystem, config, false, fixed_size)?;
-        set_window_icon(&mut window);
+        let window = build_window(video_subsystem, config, false, fixed_size)?;
 
         // No vsync request: some drivers on this path don't advertise it, and
         // asking excludes them.
@@ -143,7 +142,7 @@ impl SoftwareBackend {
         apply_feathering(&self.egui.ctx, true);
     }
 
-    fn paint_composed(&mut self, page_at: (i32, i32), page_painted: bool) -> CompositeTiming {
+    fn paint_composed(&mut self, page_at: (i32, i32), page_painted: bool) {
         self.resize_compose_targets();
 
         let Self {
@@ -163,8 +162,6 @@ impl SoftwareBackend {
             eink,
             ..
         } = self;
-        let mut timing = CompositeTiming::default();
-        let at = Instant::now();
 
         // A page moved on screen leaves nothing of the last frame in place:
         // blit it whole and the chrome over it. The blit clamps its origin.
@@ -195,7 +192,6 @@ impl SoftwareBackend {
             // overwriting most of it is wasted memory traffic.
             clear_around(offscreen, *page_rect, redraw);
         }
-        timing.page = at.elapsed();
 
         match redraw {
             Some(redraw) => paint_chrome(
@@ -204,7 +200,6 @@ impl SoftwareBackend {
                 *rounding,
                 redraw,
                 (chrome_shapes, chrome_rects),
-                &mut timing,
             ),
             // Chrome unchanged: drop egui's output. Its deltas are empty, or
             // the frame would have been redrawn.
@@ -217,13 +212,11 @@ impl SoftwareBackend {
         // Only what changed: the panel keeps its pixels between refreshes.
         #[cfg(feature = "eink")]
         if let Some(panel) = eink {
-            let at = Instant::now();
             let surface = offscreen.surface();
             if let (Some(changed), Some(pixels)) = (changed, surface.without_lock()) {
                 panel.present(pixels, surface.pitch() as usize, changed);
             }
-            timing.present = at.elapsed();
-            return timing;
+            return;
         }
         let region = changed.map(|changed| {
             if *partial {
@@ -234,7 +227,6 @@ impl SoftwareBackend {
         });
         *last_changed = changed;
 
-        let at = Instant::now();
         let surface = offscreen.surface();
         let pitch = surface.pitch() as usize;
         // Whole frame even for a partial present: a streaming texture does not
@@ -248,17 +240,13 @@ impl SoftwareBackend {
             (Some(_), None) => log::error!("composition surface has no readable pixels"),
             (None, _) => {}
         }
-        timing.upload = at.elapsed();
 
-        let at = Instant::now();
         if let Some(region) = region {
             if let Err(e) = canvas.copy(present, Some(region), Some(region)) {
                 log::error!("could not blit the composed frame: {e}");
             }
             canvas.present();
         }
-        timing.present = at.elapsed();
-        timing
     }
 
     /// Keep the composition targets window-sized. Rebuilding the painter drops
@@ -310,14 +298,6 @@ impl WindowBackend for SoftwareBackend {
         self.egui.run(run_ui);
     }
 
-    fn repaint_delay(&self) -> Duration {
-        self.egui.repaint_delay()
-    }
-
-    fn on_event(&mut self, event: &sdl2::event::Event) -> EventResponse {
-        self.egui.state.on_event(self.canvas.window(), event)
-    }
-
     #[cfg(target_os = "android")]
     fn sync_egui_window_size(&mut self) {
         self.egui.state.sync_window_size(self.canvas.window());
@@ -328,12 +308,8 @@ impl WindowBackend for SoftwareBackend {
         self.canvas.window_mut()
     }
 
-    fn pointer_pos_in_points(&self) -> Option<egui::Pos2> {
-        self.egui.state.get_pointer_pos_in_points()
-    }
-
-    fn paint(&mut self, page_at: (i32, i32), page_painted: bool) -> Option<CompositeTiming> {
-        Some(self.paint_composed(page_at, page_painted))
+    fn paint(&mut self, page_at: (i32, i32), page_painted: bool) {
+        self.paint_composed(page_at, page_painted);
     }
 
     fn frame_interval(&self) -> Option<Duration> {
@@ -342,17 +318,6 @@ impl WindowBackend for SoftwareBackend {
 
     fn software_webgl(&self) -> bool {
         self.rendering_ctx.software_webgl()
-    }
-
-    fn set_max_fps(&mut self, max_fps: u32) {
-        self.frame_interval = frame_interval(max_fps);
-    }
-
-    /// Composition surface, presentation texture, swgl framebuffer.
-    fn compose_bytes(&self) -> usize {
-        const FRAMES: usize = 3;
-        let (w, h) = self.size;
-        FRAMES * w as usize * h as usize * BYTES_PER_PIXEL
     }
 
     fn destroy(&mut self) {
@@ -365,15 +330,13 @@ impl WindowBackend for SoftwareBackend {
     }
 }
 
-/// [`EguiCanvas::paint`] taken apart so each step is timed on its own: one
-/// number does not say whether the cost is the triangles or the pixels.
+/// [`EguiCanvas::paint`], over the damaged part alone.
 fn paint_chrome(
     egui: &mut EguiCanvas<SurfaceContext<'static>>,
     offscreen: &mut Canvas<Surface<'static>>,
     rounding: bool,
     damage: Rect,
     standing: (&mut Vec<egui::epaint::ClippedShape>, &mut Vec<Rect>),
-    timing: &mut CompositeTiming,
 ) {
     let (painted, areas) = standing;
     let pixels_per_point = egui.run_output.pixels_per_point;
@@ -389,28 +352,22 @@ fn paint_chrome(
         }
     }
 
-    let at = Instant::now();
     let primitives = egui.ctx.tessellate(shapes, pixels_per_point);
-    timing.tessellate = at.elapsed();
 
-    let at = Instant::now();
     // Drained, not dropped: egui asserts that every delta was applied.
     for (id, deltas) in textures_delta.set.drain() {
         for delta in deltas {
             egui.painter.set_texture(id, &delta);
         }
     }
-    timing.textures = at.elapsed();
 
     // All primitive areas, not just the damaged: shapes outside the damage
     // still stand in the surface.
     areas.clear();
     areas.extend(primitives_areas(&primitives, pixels_per_point));
 
-    let at = Instant::now();
     egui.painter
         .paint_primitives_within(offscreen, pixels_per_point, primitives, Some(damage));
-    timing.chrome = at.elapsed();
 
     for id in textures_delta.free.drain() {
         egui.painter.free_texture(&id);

@@ -9,6 +9,7 @@ use servo_media::player::{PlaybackState, PlayerEvent, StreamType};
 use symphonia::core::codecs::CodecParameters;
 use symphonia::core::codecs::audio::AudioDecoder as SymphoniaDecoder;
 use symphonia::core::codecs::audio::AudioDecoderOptions as SymphoniaOptions;
+use symphonia::core::codecs::audio::well_known::CODEC_ID_AAC;
 use symphonia::core::errors::Error as SymphoniaError;
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
@@ -75,6 +76,31 @@ struct AudioPipe {
     discard_until: Option<f64>,
 }
 
+/// The AAC-LC core of an HE-AAC `AudioSpecificConfig`; `None` when it is not one.
+/// symphonia refuses HE-AAC, but the core alone is ordinary AAC-LC with the top
+/// octave missing, and its decoder steps over the SBR data.
+pub(super) fn aac_lc_core(config: &[u8]) -> Option<[u8; 2]> {
+    const LC: u32 = 2;
+    const SBR: u32 = 5;
+    const PS: u32 = 29;
+
+    let mut head = [0; 4];
+    let n = config.len().min(4);
+    head[..n].copy_from_slice(&config[..n]);
+    let bits = u32::from_be_bytes(head);
+    let field = |at: u32, len: u32| bits << at >> (32 - len);
+    // Object type, rate index, channels; HE-AAC adds the full rate and the core's type.
+    let (object, rate, channels) = (field(0, 5), field(5, 4), field(9, 4));
+    let frame_flags = match object {
+        // Index 15 spells the rate out, which moves every later field.
+        SBR | PS if rate != 15 && field(13, 4) != 15 && field(17, 5) == LC => field(22, 3),
+        LC if rate != 15 && config.len() > 2 => field(13, 3),
+        _ => return None,
+    };
+    let core = LC << 11 | rate << 7 | channels << 3 | frame_flags;
+    Some((core as u16).to_be_bytes())
+}
+
 /// Probes the resource from its first byte; returns the format reader over it.
 fn open_reader(
     shared: &Arc<Shared>,
@@ -110,8 +136,14 @@ fn run_pipeline(
                 .codec_params
                 .as_ref()
                 .and_then(CodecParameters::audio)?;
+            let mut params = params.clone();
+            if params.codec == CODEC_ID_AAC
+                && let Some(core) = params.extra_data.as_deref().and_then(aac_lc_core)
+            {
+                params.extra_data = Some(Box::new(core));
+            }
             let decoder = symphonia::default::get_codecs()
-                .make_audio_decoder(params, &SymphoniaOptions::default())
+                .make_audio_decoder(&params, &SymphoniaOptions::default())
                 .map_err(|e| log::warn!("audio: decoder init failed: {e}"))
                 .ok()?;
             Some((
@@ -176,9 +208,11 @@ fn run_pipeline(
                 },
             }
         };
-        audio_duration = num_frames
-            .map(|frames| frames as f64 / f64::from(params_rate.unwrap_or(rate)))
-            .or(duration);
+        // The track's own duration first: mp4 counts frames in its time base, which
+        // is not the decoded rate for HE-AAC.
+        audio_duration = duration.or_else(|| {
+            num_frames.map(|frames| frames as f64 / f64::from(params_rate.unwrap_or(rate)))
+        });
         lock(&shared.clock).audio_rate = Some(rate);
         audio = Some(AudioPipe {
             track_id,

@@ -1,13 +1,13 @@
 //! The placeholder a tab shows in place of a page unloaded to free memory,
-//! served at `retsurf:unloaded`: a blank page under the unloaded page's title,
-//! over which [`crate::ui::unloaded`] draws the card. Its query names the page
+//! served at `unslot:unloaded`: a blank page under the unloaded page's title,
+//! over which [`crate::shell`] draws the card. Its query names the page
 //! and why it went, so a saved session restores the placeholder, not the page.
 
 use super::escape;
 use ::url::Url;
 
 /// The internal URL the placeholder lives at, before its query.
-pub const UNLOADED_URL: &str = "retsurf:unloaded";
+pub const UNLOADED_URL: &str = "unslot:unloaded";
 
 const URL_KEY: &str = "url";
 const TITLE_KEY: &str = "title";
@@ -85,7 +85,7 @@ impl Unloaded {
 }
 
 pub fn is_unloaded(url: &Url) -> bool {
-    url.scheme() == "retsurf" && url.path() == "unloaded"
+    url.scheme() == "unslot" && url.path() == "unloaded"
 }
 
 /// The blank page behind the card, titled as the unloaded page was, else by
@@ -120,13 +120,13 @@ mod tests {
 
     #[test]
     fn other_addresses_stand_for_nothing() {
-        assert_eq!(Unloaded::parse("retsurf:home"), None);
+        assert_eq!(Unloaded::parse("unslot:home"), None);
         assert_eq!(
             Unloaded::parse("https://example.com/?url=x&reason=pressure"),
             None
         );
-        assert_eq!(Unloaded::parse("retsurf:unloaded?reason=pressure"), None);
-        assert_eq!(Unloaded::parse("retsurf:unloaded?url=x&reason=other"), None);
+        assert_eq!(Unloaded::parse("unslot:unloaded?reason=pressure"), None);
+        assert_eq!(Unloaded::parse("unslot:unloaded?url=x&reason=other"), None);
     }
 
     #[test]

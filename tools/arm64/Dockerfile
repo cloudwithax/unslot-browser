@@ -1,8 +1,4 @@
-# Cross-build environment for the aarch64 handhelds (ArkOS, muOS, Knulli,
-# ROCKNIX), on the base the Linux ARM workflow runs its own container on.
-#
-# For local builds against a Servo checkout a CI runner cannot see; CI builds
-# natively on ARM runners.
+# Cross-build environment for the aarch64 handhelds.
 #
 # Ubuntu 20.04: its glibc keeps the link within `glibc-floor`.
 # Cross-compiled: a Servo build under emulation is impractically slow.

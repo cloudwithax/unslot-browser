@@ -5,7 +5,7 @@ runs one browser per page against that server, waits for the beacons the page
 must emit, and checks them — so CI can gate on a running browser rather than on
 unit tests alone. Pages that need a gesture get one through xdotool.
 
-    python3 tests/run_pages.py                    # ./target/release/retsurf
+    python3 tests/run_pages.py                    # ./target/release/unslot-browser
     python3 tests/run_pages.py --case io-stress --keep
 
 Needs Xvfb, xdotool and a GL that works without a GPU (`LIBGL_ALWAYS_SOFTWARE=1`);
@@ -32,8 +32,9 @@ BEACON = re.compile(r"^\[\s*[\d.]+s\] (?!HTTP )(.*)$")
 PROBE = re.compile(r"=(pass|ok|fail\S*|FAIL\S*)(?=\s|$)")
 
 WINDOW = (640, 480)
-# Window rows the chrome takes, so a page coordinate can be clicked at.
-CHROME_HEIGHT = 33
+# The bar along the top, and the page under it.
+BAR = 43
+PAGE = (640, 480 - BAR)
 
 
 class Beacon:
@@ -103,7 +104,7 @@ def regressions(beacons, expected):
 
 
 class Driver:
-    """Synthetic input. Page coordinates: the chrome is above the page."""
+    """Synthetic input. Page coordinates: the page starts under the bar."""
 
     def __init__(self, display):
         self.env = dict(os.environ, DISPLAY=display)
@@ -113,16 +114,16 @@ class Driver:
 
     def point_at(self, x, y):
         """With no window manager, keys go to the window under the pointer."""
-        self._xdotool("mousemove", str(x), str(y + CHROME_HEIGHT))
+        self._xdotool("mousemove", str(x), str(y + BAR))
 
     def click(self, x, y):
-        self._xdotool("mousemove", str(x), str(y + CHROME_HEIGHT), "click", "1")
+        self._xdotool("mousemove", str(x), str(y + BAR), "click", "1")
 
     def key(self, name):
         self._xdotool("key", name)
 
     def wheel_down(self, times=6):
-        self._xdotool("mousemove", str(WINDOW[0] // 2), str(WINDOW[1] // 2))
+        self.point_at(PAGE[0] // 2, PAGE[1] // 2)
         for _ in range(times):
             self._xdotool("click", "5")
 
@@ -143,7 +144,7 @@ class Script:
 
 
 def press_middle(driver, _beacons):
-    driver.click(WINDOW[0] // 2, WINDOW[1] // 3)
+    driver.click(PAGE[0] // 2, PAGE[1] // 3)
 
 
 def press_reported_box(driver, beacons):
@@ -158,7 +159,7 @@ def press_reported_box(driver, beacons):
 
 
 def press_keys(driver, _beacons):
-    driver.point_at(WINDOW[0] // 2, WINDOW[1] // 2)
+    driver.point_at(PAGE[0] // 2, PAGE[1] // 2)
     for key in ("a", "Down"):
         driver.key(key)
 
@@ -166,7 +167,7 @@ def press_keys(driver, _beacons):
 def press_every_button(driver, _beacons):
     """A column of presses down the page: Tab does not move focus, and a stack of
     buttons has no geometry worth hard-coding."""
-    for y in range(20, WINDOW[1] - CHROME_HEIGHT, 12):
+    for y in range(20, PAGE[1], 12):
         driver.click(60, y)
 
 
@@ -268,6 +269,19 @@ def keys_verdict(beacons):
         return f"never reached the page: {', '.join(sorted(missing))}"
     if not any(b.get("edge") == "up" for b in beacons):
         return "no key release reached the page"
+    return None
+
+
+def idle_animations_verdict(beacons):
+    """Paused out of view and running again in it; one with an end never stops."""
+    if any(b.get("ending") != "running" for b in beacons):
+        return "an animation with an end was paused"
+    if any(b.get("seen") != "running" for b in beacons if b.get("scrolled") == "false"):
+        return "an animation in view was paused"
+    if not any(b.get("below") == "paused" for b in beacons if b.get("view") == "false"):
+        return "never paused below the fold"
+    if not any(b.get("below") == "running" for b in beacons if b.get("view") == "true"):
+        return "still paused in view"
     return None
 
 
@@ -459,6 +473,18 @@ CASES = [
         timeout=90,
         drive=Script(scroll_down, scroll_down, scroll_down),
     ),
+    Case(
+        name="idle-animations",
+        url="idle-animations.html",
+        select=page_is("idle-animations"),
+        enough=lambda bs: len([b for b in bs if b.get("view") == "true"]) >= 4,
+        verdict=idle_animations_verdict,
+        timeout=60,
+        drive=Script(
+            lambda _, bs: any(b.get("below") == "paused" for b in bs) or len(bs) > 20,
+            *[scroll_down] * 6,
+        ),
+    ),
 ]
 
 
@@ -540,13 +566,11 @@ def run_case(case, harness, binary, keep):
     shutil.rmtree(profile, ignore_errors=True)
     os.makedirs(profile)
     with open(os.path.join(profile, "config.toml"), "w") as config:
-        config.write("[browser]\nrestore_tabs = false\n")
-        config.write(f'[home]\npage = "http://127.0.0.1:{harness.port}/{case.url}"\n')
         if case.config:
-            config.write("\n" + case.config.format(profile=profile))
-    # Every intro card's id (src/overlay/intro.rs), so the intro stays closed.
-    with open(os.path.join(profile, "intro"), "w") as seen:
-        seen.write("pad\nlook\ncontrols\n")
+            config.write(case.config.format(profile=profile))
+    # The page comes up as a tab left open last time.
+    with open(os.path.join(profile, "session.toml"), "w") as session:
+        session.write(f'urls = ["http://127.0.0.1:{harness.port}/{case.url}"]\nactive = 0\n')
 
     env = dict(os.environ)
     env.pop("WAYLAND_DISPLAY", None)
@@ -620,11 +644,11 @@ def run_case(case, harness, binary, keep):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--binary", default=os.path.join(REPO, "target/release/retsurf"))
+    parser.add_argument("--binary", default=os.path.join(REPO, "target/release/unslot-browser"))
     parser.add_argument("--case", action="append", help="run only these cases")
     parser.add_argument("--display", default=":77")
     parser.add_argument("--port", type=int, default=8099)
-    parser.add_argument("--out", default=os.path.join(tempfile.gettempdir(), "retsurf-pages"))
+    parser.add_argument("--out", default=os.path.join(tempfile.gettempdir(), "unslot-browser-pages"))
     parser.add_argument("--keep", action="store_true", help="keep the browser profiles")
     args = parser.parse_args()
 

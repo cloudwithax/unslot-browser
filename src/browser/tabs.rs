@@ -2,10 +2,7 @@
 //! a saved session. All tabs share one rendering context, so exactly one is
 //! shown at a time.
 
-use super::tab_order::{
-    cap_victim, carry_to, focus_after_close, insert_at, nth_space, space_numbers, step_in_space,
-    step_space,
-};
+use super::tab_order::{cap_victim, focus_after_close, space_numbers, step_in_space};
 use super::{AppBrowser, MAX_SPACES, SpaceId, Tab, TabMode, Unloaded, pages::home};
 use crate::config::AppConfig;
 use crate::data::session::{SavedTabs, TabInfo};
@@ -23,11 +20,6 @@ impl AppBrowser {
     #[inline]
     pub fn active_tab(&self) -> usize {
         self.inner.active.get()
-    }
-
-    /// Each open tab's space, in tab order.
-    pub fn tab_spaces(&self) -> Vec<SpaceId> {
-        self.inner.spaces()
     }
 
     /// A snapshot of the open tabs for the tab lists.
@@ -63,8 +55,6 @@ impl AppBrowser {
                     launched: tab.state.launched.is_some(),
                     space: numbers[i],
                     current: current(i),
-                    favicon: tab.favicon.clone(),
-                    thumbnail: tab.thumbnail.clone(),
                 }
             })
             .collect()
@@ -127,7 +117,6 @@ impl AppBrowser {
         let Some(webview) = self.build_tab(url) else {
             return false;
         };
-        let now = self.inner.in_force();
         let shown = index == self.inner.active.get();
         let mut tabs = self.inner.tabs.borrow_mut();
         let Some(tab) = tabs.get_mut(index) else {
@@ -143,7 +132,6 @@ impl AppBrowser {
         let state = &mut tab.state;
         state.loading = true;
         state.heading = Some(url.to_string());
-        state.loaded = Some(now);
         state.reader_checked.clear();
         if state.mode == TabMode::Reader {
             state.mode = TabMode::Page;
@@ -162,45 +150,6 @@ impl AppBrowser {
         };
         let space = self.inner.current_space();
         self.inner.adopt_tab(Tab::loading(webview, url, space));
-        self.trim_tabs();
-    }
-
-    /// Open a new tab at `url` at the end of the space numbered `space`, or of
-    /// a new space after the last with `None` (the last once [`MAX_SPACES`] are
-    /// open), and show it.
-    pub fn open_tab_in(&mut self, url: &str, space: Option<usize>) {
-        let Some(webview) = self.build_tab(url) else {
-            return;
-        };
-        let spaces = self.inner.spaces();
-        let space = space.and_then(|number| nth_space(&spaces, number));
-        let space = space.unwrap_or_else(|| self.inner.space_past_last(&spaces));
-        self.inner.adopt_tab(Tab::loading(webview, url, space));
-        self.trim_tabs();
-    }
-
-    /// Open `url` in a new background tab: built and loading, but left unshown
-    /// and unfocused so the current tab stays in view (the link-hints "open in
-    /// new tab" gesture). Loading is independent of `show()`.
-    pub fn open_tab_background(&mut self, url: &str) {
-        // A link to a file downloads instead: a new webview's load skips the
-        // navigation check that would catch it.
-        if let Some(file) = Url::parse(url)
-            .ok()
-            .filter(|u| self.inner.is_download_url(u))
-        {
-            let referer = super::delegate::referer_for(self.state().page_url());
-            self.inner.queue_download(&file, referer);
-            return;
-        }
-        let Some(webview) = self.build_tab(url) else {
-            return;
-        };
-        let tab = Tab::loading(webview, url, self.inner.current_space());
-        self.inner.stamp(&tab);
-        // At the end of the shown tab's space, so after it: the shown index holds.
-        let at = insert_at(&self.inner.spaces(), &tab.space);
-        self.inner.tabs.borrow_mut().insert(at, tab);
         self.trim_tabs();
     }
 
@@ -230,33 +179,6 @@ impl AppBrowser {
     #[inline]
     pub fn set_max_tabs(&self, max_tabs: u32) {
         self.inner.max_tabs.set(max_tabs as usize);
-    }
-
-    /// Turning icons off frees the stored ones; turning them on shows each
-    /// tab's from its next load.
-    pub fn set_page_icons(&self, on: bool) {
-        self.inner.page_icons.set(on);
-        if !on {
-            for tab in self.inner.tabs.borrow_mut().iter_mut() {
-                tab.favicon = None;
-            }
-        }
-    }
-
-    /// Turning thumbnails off frees the kept ones; turning them on keeps each
-    /// tab's from when it next leaves the screen.
-    pub fn set_thumbnails(&self, on: bool) {
-        self.inner.thumbnails.set(on);
-        if !on {
-            for tab in self.inner.tabs.borrow_mut().iter_mut() {
-                tab.thumbnail = None;
-            }
-        }
-    }
-
-    /// Keep the shown tab's page as its thumbnail now, while thumbnails are on.
-    pub fn capture_thumbnail(&self) {
-        self.inner.capture_active();
     }
 
     /// Reopen a saved session (see [`crate::data::session`]): a tab per URL in its
@@ -321,21 +243,12 @@ impl AppBrowser {
         true
     }
 
-    /// Drop every tab and open a fresh one at `url` — the tab half of clearing
-    /// browsing data (dropping a `WebView` closes it in Servo).
-    pub fn reset_tabs(&mut self, url: &str) {
-        self.inner.tabs.borrow_mut().clear();
-        self.inner.active.set(0);
-        self.open_tab(url);
-    }
-
     /// Switch the shown tab to `index` (no-op if out of range or already active).
     pub fn switch_to(&self, index: usize) {
         let active = self.inner.active.get();
         if index >= self.tab_count() || index == active {
             return;
         }
-        self.inner.capture_active();
         let tabs = self.inner.tabs.borrow();
         if let Some(cur) = tabs.get(active) {
             cur.webview.hide();
@@ -357,75 +270,6 @@ impl AppBrowser {
             return;
         }
         self.switch_to(step_in_space(&spaces, self.inner.active.get(), delta));
-    }
-
-    /// Switch to the space `delta` places along, wrapping around, showing its tab
-    /// shown last. No-op with one space.
-    pub fn cycle_space(&self, delta: i32) {
-        let stamps: Vec<u64> = (self.inner.tabs.borrow().iter())
-            .map(|tab| tab.shown.get())
-            .collect();
-        let spaces = self.inner.spaces();
-        if let Some(to) = step_space(&stamps, &spaces, self.inner.active.get(), delta) {
-            self.switch_to(to);
-        }
-    }
-
-    /// The space of the tab at `at`.
-    pub fn tab_space(&self, at: usize) -> Option<SpaceId> {
-        self.inner.tabs.borrow().get(at).map(|tab| tab.space)
-    }
-
-    /// Move the tab at `at` `delta` places along its space, past either end to
-    /// the other; returns where it lands.
-    pub fn move_tab(&self, at: usize, delta: i32) -> usize {
-        let spaces = self.inner.spaces();
-        let Some(&space) = spaces.get(at) else {
-            return at;
-        };
-        self.relocate(at, step_in_space(&spaces, at, delta), space)
-    }
-
-    /// Carry the tab at `at` to the end of the space `delta` places along, or of
-    /// a new one past the last (see `carry_to`); returns where it lands.
-    pub fn carry_tab(&self, at: usize, delta: i32) -> usize {
-        let mut spaces = self.inner.spaces();
-        if at >= spaces.len() {
-            return at;
-        }
-        let to = carry_to(&spaces, at, delta).and_then(|number| nth_space(&spaces, number));
-        let to = to.unwrap_or_else(|| self.inner.space_past_last(&spaces));
-        spaces.remove(at);
-        self.relocate(at, insert_at(&spaces, &to), to)
-    }
-
-    /// Put the tab at `at` back at `index` in `space`, where it was; returns
-    /// `index`.
-    pub fn place_tab(&self, at: usize, index: usize, space: SpaceId) -> usize {
-        self.relocate(at, index, space)
-    }
-
-    /// Take the tab at `at` out and put it at `index` of the tabs left, in
-    /// `space`, the shown tab staying shown; returns where it lands.
-    fn relocate(&self, at: usize, index: usize, space: SpaceId) -> usize {
-        let mut tabs = self.inner.tabs.borrow_mut();
-        let Some(shown) = tabs
-            .get(self.inner.active.get())
-            .map(|tab| tab.webview.id())
-        else {
-            return at;
-        };
-        let mut tab = tabs.remove(at);
-        tab.space = space;
-        let index = index.min(tabs.len());
-        tabs.insert(index, tab);
-        let active = tabs.iter().position(|tab| tab.webview.id() == shown);
-        self.inner
-            .active
-            .set(active.expect("moving a tab closes none"));
-        drop(tabs);
-        self.inner.repaint_pending.set(true);
-        index
     }
 
     /// Close the tab at `index`. Closing the last one leaves a fresh tab at

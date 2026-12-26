@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>idle animations</title>
+<!--
+    An endless animation below the fold must stop, since every tick of it costs a
+    repaint of the page, and go on once it is scrolled to. One in view must not
+    stop, and one with an end never.
+-->
+<style>
+  @keyframes turn { to { transform: rotate(360deg); } }
+  body { margin: 0; height: 4000px; position: relative; }
+  div { position: absolute; left: 20px; width: 40px; height: 40px; background: #3fb8a0;
+        animation: turn 0.5s linear infinite; }
+  #seen { top: 20px; }
+  #ending { top: 1500px; left: 80px; animation-iteration-count: 1000; }
+  #below { top: 1500px; }
+</style>
+<div id="seen"></div><div id="ending"></div><div id="below"></div>
+<script>
+  setInterval(function () {
+    var states = ['seen', 'ending', 'below'].map(function (id) {
+      return id + '=' + getComputedStyle(document.getElementById(id)).animationPlayState;
+    });
+    var top = document.getElementById('below').getBoundingClientRect().top;
+    states.push('view=' + (top > 0 && top < innerHeight), 'scrolled=' + (scrollY > 0));
+    fetch('/report?page=idle-animations&' + states.join('&')).catch(function () {});
+  }, 500);
+</script>

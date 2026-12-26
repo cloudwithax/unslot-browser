@@ -2,7 +2,6 @@
 //! functions over the tabs' spaces, each space's tabs side by side, and their
 //! recency stamps (see `Tab::shown`).
 
-use super::MAX_SPACES;
 use crate::data::list::wrap;
 use std::cmp::Reverse;
 use std::ops::Range;
@@ -43,18 +42,6 @@ pub(super) fn space_numbers<S: PartialEq>(spaces: &[S]) -> Vec<usize> {
         .collect()
 }
 
-/// How many spaces `spaces` holds.
-pub(super) fn space_count<S: PartialEq>(spaces: &[S]) -> usize {
-    space_numbers(spaces).last().map_or(0, |last| last + 1)
-}
-
-/// The space numbered `number`, if there is one.
-pub(super) fn nth_space<S: PartialEq + Copy>(spaces: &[S], number: usize) -> Option<S> {
-    let numbers = space_numbers(spaces);
-    let at = numbers.iter().position(|&n| n == number)?;
-    Some(spaces[at])
-}
-
 /// The tab to show once the one at `closed` goes: the most recently shown or
 /// opened of the rest of its space, else of the space to its left, else of the
 /// one to its right; the nearest on a tie, right before left. An index into
@@ -82,39 +69,6 @@ pub(super) fn focus_after_close<S: PartialEq>(
 pub(super) fn step_in_space<S: PartialEq>(spaces: &[S], at: usize, delta: i32) -> usize {
     let run = run_of(spaces, at);
     run.start + wrap(at - run.start, delta, run.len())
-}
-
-/// The tab to show in the space `delta` places along from the one of the tab
-/// at `at`, past either end to the other: its most recently shown or opened.
-/// `None` with one space.
-pub(super) fn step_space<S: PartialEq>(
-    stamps: &[u64],
-    spaces: &[S],
-    at: usize,
-    delta: i32,
-) -> Option<usize> {
-    let numbers = space_numbers(spaces);
-    let count = numbers.last().map_or(0, |last| last + 1);
-    if count < 2 {
-        return None;
-    }
-    let to = wrap(numbers[at], delta, count);
-    (0..spaces.len())
-        .filter(|&i| numbers[i] == to)
-        .max_by_key(|&i| (stamps[i], i))
-}
-
-/// Where a tab carried `delta` spaces along from the one of the tab at `at`
-/// goes: a space by number, or `None` for a new one past the last. Spaces and
-/// the new one go round, the new one skipped by a tab alone in its space,
-/// which would only make its own again, and once [`MAX_SPACES`] are open.
-pub(super) fn carry_to<S: PartialEq>(spaces: &[S], at: usize, delta: i32) -> Option<usize> {
-    let numbers = space_numbers(spaces);
-    let count = space_count(spaces);
-    let alone = run_of(spaces, at).len() == 1;
-    let places = count + usize::from(!alone && count < MAX_SPACES);
-    let to = wrap(numbers[at], delta, places);
-    (to < count).then_some(to)
 }
 
 /// The tab the cap closes: the one shown or opened longest ago other than
@@ -152,14 +106,6 @@ mod tests {
     }
 
     #[test]
-    fn spaces_number_by_their_order() {
-        let spaces = [7, 7, 3, 9, 9];
-        assert_eq!(space_numbers(&spaces), [0, 0, 1, 2, 2]);
-        assert_eq!(nth_space(&spaces, 1), Some(3));
-        assert_eq!(nth_space(&spaces, 3), None);
-    }
-
-    #[test]
     fn a_close_shows_the_tab_shown_last() {
         assert_eq!(focus_after_close(&[5, 9, 7, 2], &ONE[..4], 1), Some(1));
         assert_eq!(focus_after_close(&[5, 9, 7, 2], &ONE[..4], 2), Some(1));
@@ -194,38 +140,6 @@ mod tests {
         assert_eq!(step_in_space(&spaces, 4, 1), 2);
         assert_eq!(step_in_space(&spaces, 0, 1), 1);
         assert_eq!(step_in_space(&spaces, 1, 1), 0);
-    }
-
-    #[test]
-    fn a_space_step_shows_its_last_shown_tab() {
-        let spaces = [1, 1, 2, 2, 3];
-        let stamps = [4, 6, 9, 2, 1];
-        assert_eq!(step_space(&stamps, &spaces, 0, 1), Some(2));
-        assert_eq!(step_space(&stamps, &spaces, 2, 1), Some(4));
-        assert_eq!(step_space(&stamps, &spaces, 4, 1), Some(1));
-        assert_eq!(step_space(&stamps, &spaces, 0, -1), Some(4));
-        assert_eq!(step_space(&[1, 2], &[1, 1], 0, 1), None);
-    }
-
-    #[test]
-    fn a_carried_tab_goes_round_the_spaces_and_a_new_one() {
-        let spaces = [1, 1, 2];
-        assert_eq!(carry_to(&spaces, 0, 1), Some(1));
-        assert_eq!(carry_to(&spaces, 0, -1), None);
-        assert_eq!(carry_to(&spaces, 0, 2), None);
-        // Alone in its space, a tab has no new space to go to.
-        assert_eq!(carry_to(&spaces, 2, 1), Some(0));
-        assert_eq!(carry_to(&spaces, 2, -1), Some(0));
-        assert_eq!(carry_to(&[1], 0, 1), Some(0));
-    }
-
-    #[test]
-    fn a_carried_tab_makes_no_space_past_the_cap() {
-        let mut spaces: Vec<usize> = (0..MAX_SPACES).collect();
-        spaces.push(0);
-        spaces.sort();
-        assert_eq!(carry_to(&spaces, 0, -1), Some(MAX_SPACES - 1));
-        assert_eq!(carry_to(&spaces, spaces.len() - 1, 1), Some(0));
     }
 
     #[test]

@@ -1,7 +1,0 @@
-{
-  "label": "Retsurf",
-  "icon": "icon.png",
-  "iconsel": "icon.png",
-  "launch": "launch.sh",
-  "description": "Web browser for handhelds and beyond, built on Servo"
-}

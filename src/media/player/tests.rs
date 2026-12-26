@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 
 const RATE: u32 = 44_100;
 const CLIP_SECONDS: u32 = 2;
+/// Too far past an empty region for a read to wait for it.
+const FAR: u64 = 4 * 1024 * 1024;
 
 struct Collector(Arc<Mutex<Vec<PlayerEvent>>>);
 
@@ -262,7 +264,7 @@ fn seek_lock(events: &Mutex<Vec<PlayerEvent>>) -> SeekLock {
 fn jump_read_runs_the_seek_data_handshake() {
     let events = Arc::new(Mutex::new(Vec::new()));
     let shared = Arc::new(Shared::new(Box::new(Collector(events.clone()))));
-    lock(&shared.stream).total_len = Some(1000);
+    lock(&shared.stream).total_len = Some(FAR * 2);
 
     let reader_shared = shared.clone();
     let reader = thread::spawn(move || {
@@ -270,14 +272,14 @@ fn jump_read_runs_the_seek_data_handshake() {
             shared: reader_shared,
             seekable: true,
         };
-        reader.seek(SeekFrom::Start(500)).unwrap();
+        reader.seek(SeekFrom::Start(FAR)).unwrap();
         let mut buf = [0u8; 4];
         reader.read_exact(&mut buf).unwrap();
         buf
     });
 
     wait_for("SeekData", || {
-        has(&events, |e| matches!(e, PlayerEvent::SeekData(500, _)))
+        has(&events, |e| matches!(e, PlayerEvent::SeekData(FAR, _)))
     });
     // Blocks until the reader acks, exactly like the element's fetch_request.
     seek_lock(&events).unlock(true);
@@ -288,7 +290,7 @@ fn jump_read_runs_the_seek_data_handshake() {
 
     {
         let mut stream = lock(&shared.stream);
-        assert_eq!(stream.base, 500, "the region reset to the jump target");
+        assert_eq!(stream.base, FAR, "the region reset to the jump target");
         stream.data.extend_from_slice(&[1, 2, 3, 4]);
     }
     shared.bytes_cv.notify_all();
@@ -301,7 +303,7 @@ fn jump_read_runs_the_seek_data_handshake() {
 fn refetch_drops_what_the_old_fetch_pushes_before_the_unlock() {
     let events = Arc::new(Mutex::new(Vec::new()));
     let shared = Arc::new(Shared::new(Box::new(Collector(events.clone()))));
-    lock(&shared.stream).total_len = Some(1000);
+    lock(&shared.stream).total_len = Some(FAR * 2);
 
     let reader_shared = shared.clone();
     let reader = thread::spawn(move || {
@@ -309,14 +311,14 @@ fn refetch_drops_what_the_old_fetch_pushes_before_the_unlock() {
             shared: reader_shared,
             seekable: true,
         };
-        reader.seek(SeekFrom::Start(500)).unwrap();
+        reader.seek(SeekFrom::Start(FAR)).unwrap();
         let mut buf = [0u8; 4];
         reader.read_exact(&mut buf).unwrap();
         buf
     });
 
     wait_for("SeekData", || {
-        has(&events, |e| matches!(e, PlayerEvent::SeekData(500, _)))
+        has(&events, |e| matches!(e, PlayerEvent::SeekData(FAR, _)))
     });
     {
         let mut stream = lock(&shared.stream);
@@ -331,10 +333,53 @@ fn refetch_drops_what_the_old_fetch_pushes_before_the_unlock() {
 
     {
         let mut stream = lock(&shared.stream);
-        assert_eq!((stream.base, stream.data.len()), (500, 0));
+        assert_eq!((stream.base, stream.data.len()), (FAR, 0));
         assert!(!stream.eos, "the old fetch's end does not end the new one");
         stream.data.extend_from_slice(&[1, 2, 3, 4]);
     }
     shared.bytes_cv.notify_all();
     assert_eq!(reader.join().unwrap(), [1, 2, 3, 4]);
+}
+
+/// A read a little past the head is served by the fetch already running, and
+/// the bytes it skipped stay for the other track.
+#[test]
+fn short_jump_waits_for_the_running_fetch() {
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let shared = Arc::new(Shared::new(Box::new(Collector(events.clone()))));
+    lock(&shared.stream).total_len = Some(1000);
+
+    let reader_shared = shared.clone();
+    let reader = thread::spawn(move || {
+        let mut reader = ByteReader {
+            shared: reader_shared,
+            seekable: true,
+        };
+        let mut read_at = |at| {
+            let mut buf = [0u8; 4];
+            reader.seek(SeekFrom::Start(at)).unwrap();
+            reader.read_exact(&mut buf).unwrap();
+            buf
+        };
+        (read_at(500), read_at(100))
+    });
+
+    for _ in 0..10 {
+        thread::sleep(Duration::from_millis(2));
+        lock(&shared.stream).data.extend_from_slice(&[7; 100]);
+        shared.bytes_cv.notify_all();
+    }
+    assert_eq!(reader.join().unwrap(), ([7; 4], [7; 4]));
+    assert!(events.lock().unwrap().is_empty(), "no refetch");
+}
+
+/// YouTube's low qualities carry HE-AAC: 22.05 kHz stereo AAC-LC doubled by SBR.
+#[test]
+fn he_aac_config_becomes_its_lc_core() {
+    let core = super::pipeline::aac_lc_core;
+    assert_eq!(core(&[0x2b, 0x92, 0x08, 0x00]), Some([0x13, 0x90]));
+    // LC with a trailing SBR extension: the first two bytes are the core.
+    assert_eq!(core(&[0x13, 0x90, 0x56, 0xe5, 0xa0]), Some([0x13, 0x90]));
+    // Plain LC is left alone.
+    assert_eq!(core(&[0x12, 0x10]), None);
 }

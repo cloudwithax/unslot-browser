@@ -53,12 +53,8 @@ pub enum UserEvent {
     BrowserFrameReady = 1,
     /// Download workers and interception; the per-frame downloads poll reads it.
     DownloadUpdate = 2,
-    /// The hint-collection JS callback; the loop drains the collected rects.
-    HintsReady = 3,
     /// The embedder-control delegate; the loop drains pending/dismissed controls.
     ControlPending = 4,
-    /// The self-update worker; the About section re-reads the snapshot each frame.
-    UpdateProgress = 5,
     /// The gamepad delegate; the loop drains the queued haptic requests.
     HapticPending = 6,
 }

@@ -1,3 +1,10 @@
+unslot browser - unslot's web browser, a modified version of retsurf
+Modified in December 2026: retsurf's interface, themes, Game Mode, shaders and
+icons were removed and replaced with unslot's own interface. This program is not
+retsurf and is not made or endorsed by its authors. The notice of the original
+follows unchanged.
+
+
 retsurf - a web browser for handhelds and beyond
 Copyright (C) 2025-2026 Maxim Gorin (mxmgorin)
 https://github.com/mxmgorin/retsurf
@@ -44,3 +51,10 @@ Third-party files
 
 Files that carry their own copyright and license notice, such as those under
 vendor/, resources/shaders/ and resources/fonts/, remain under those terms.
+
+vendor/webrender is WebRender 0.70.1, under the Mozilla Public License 2.0, with
+one texture size changed in src/texture_cache.rs and its lints silenced in
+src/lib.rs in December 2026.
+
+assets/icons/icons.ttf is a subset of Symbols Nerd Font, under the MIT license
+in assets/icons/LICENSE.

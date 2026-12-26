@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
 
-use servo::resources::{Resource, ResourceBytes};
+use servo::resources::ResourceBytes;
 
 #[derive(rust_embed::Embed)]
 #[folder = "resources/servo"]
@@ -23,17 +23,10 @@ impl servo::resources::ResourceReaderMethods for ServoResources {
             log::error!("missing embedded servo resource: {name}");
             return ResourceBytes::from_vec(Vec::new());
         };
-        if !matches!(file, Resource::NetErrorHTML) {
-            return match resource.data {
-                Cow::Borrowed(bytes) => ResourceBytes::from_static(bytes),
-                Cow::Owned(bytes) => ResourceBytes::from_vec(bytes),
-            };
+        match resource.data {
+            Cow::Borrowed(bytes) => ResourceBytes::from_static(bytes),
+            Cow::Owned(bytes) => ResourceBytes::from_vec(bytes),
         }
-        let page = match std::str::from_utf8(&resource.data) {
-            Ok(page) => crate::browser::inline_game(page).into_bytes(),
-            Err(_) => resource.data.to_vec(),
-        };
-        ResourceBytes::from_vec(page)
     }
 
     fn sandbox_access_files_dirs(&self) -> Vec<PathBuf> {

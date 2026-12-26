@@ -120,32 +120,3 @@ pub fn exists(user: &BTreeMap<String, JsPreset>, id: &str) -> bool {
 fn is_built_in(id: &str) -> bool {
     BUILT_IN.iter().any(|(have, _, _)| *have == id)
 }
-
-/// How preset `id` is shown: a built-in's name, else the id itself.
-pub fn label(id: &str) -> String {
-    BUILT_IN
-        .iter()
-        .find(|(have, _, _)| *have == id)
-        .map_or_else(|| id.to_string(), |(_, label, _)| label.to_string())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_users_table_overrides_a_built_in_and_adds_its_own() {
-        let user: BTreeMap<String, JsPreset> =
-            toml::from_str("[fast]\nheap = 3.0\n[ftl]\nion = true\nwasm_ion = true\n").unwrap();
-        let ids: Vec<String> = all(&user).into_iter().map(|(id, _)| id).collect();
-        assert_eq!(ids, ["auto", "fast", "lean", "safe", "ftl"]);
-        let fast = get(&user, "fast");
-        assert_eq!(fast.heap, Some(3.0));
-        assert_eq!(fast.ion, Some(true));
-        assert_eq!(get(&user, "ftl").baseline_jit, None);
-        assert_eq!(get(&user, "nope"), JsPreset::default());
-        assert!(exists(&user, "ftl") && exists(&user, "safe") && !exists(&user, "nope"));
-        assert_eq!(label("fast"), "Fast");
-        assert_eq!(label("ftl"), "ftl");
-    }
-}

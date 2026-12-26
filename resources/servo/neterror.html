@@ -1,11 +1,14 @@
 <html>
 <head>
   <title>Error loading page</title>
-  <style>#junk-surfer { display: block; margin-top: 16px; border-radius: 10px; user-select: none; }</style>
+  <style>
+    html { background: #1a1816; }
+    body { margin: 0; padding: 48px 24px; color: #9a9aa4; font: 17px/1.5 sans-serif; text-align: center; }
+    h1 { margin: 0 0 12px; color: #f6f4ef; font-size: 24px; letter-spacing: 2px; }
+  </style>
 </head>
 <body>
-  <p>Could not load the requested page: ${reason}</p>
-  <canvas id="junk-surfer" data-title="Surf while you wait" aria-label="Junk Surfer: press A or Space to jump"></canvas>
-  <script>${retsurf_game}</script>
+  <h1>PAGE DID NOT LOAD</h1>
+  <p>${reason}</p>
 </body>
 </html>

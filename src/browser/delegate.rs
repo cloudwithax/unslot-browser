@@ -4,7 +4,7 @@
 //! ad-block hook over every resource load (see [`crate::browser::filter::adblock`]). New
 //! delegate hooks (favicons, dialogs, notifications, …) belong in this file.
 
-use super::{AppBrowserInner, BrowserState, Favicon, Tab, TabMode};
+use super::{AppBrowserInner, BrowserState, Tab, TabMode, TextInput};
 use crate::event::user::UserEvent;
 use content_security_policy::Destination;
 use servo::WebView;
@@ -49,32 +49,6 @@ impl AppBrowserInner {
         (!header.is_empty()).then_some(header)
     }
 
-    /// Whether this is a kiosk session (see [`super::AppBrowser::set_kiosk`]).
-    fn kiosk(&self) -> bool {
-        self.kiosk_hosts.borrow().is_some()
-    }
-
-    /// Whether a page may navigate to `url`: always outside a kiosk session; in
-    /// one, only to a host that served a document, or to a scheme with no host.
-    fn kiosk_allows(&self, url: &Url) -> bool {
-        let hosts = self.kiosk_hosts.borrow();
-        let Some(hosts) = hosts.as_ref() else {
-            return true;
-        };
-        match url.scheme() {
-            "http" | "https" => url.host_str().is_some_and(|host| hosts.contains(host)),
-            _ => true,
-        }
-    }
-
-    /// Let a kiosk session's pages navigate to `url`'s host.
-    fn kiosk_admit(&self, url: &Url) {
-        if let (Some(hosts), Some(host)) = (self.kiosk_hosts.borrow_mut().as_mut(), url.host_str())
-        {
-            hosts.insert(host.to_string());
-        }
-    }
-
     /// `url` as history records it: as it reads once cleaned, so a tracked
     /// address about to replace itself is never kept.
     fn visit_url(&self, url: &Url) -> String {
@@ -105,32 +79,13 @@ impl servo::WebViewDelegate for AppBrowserInner {
     }
 
     fn notify_url_changed(&self, webview: WebView, url: Url) {
-        // A redirect may commit a host the first load did not name.
-        self.kiosk_admit(&url);
         // Update whichever tab navigated (so its address bar is right once shown);
         // only log to history when it's the tab the user is actually viewing.
         if let Some(i) = self.tab_index(webview.id()) {
             let visit = self.visit_url(&url);
             let unloaded = super::pages::unloaded::Unloaded::from_url(&url);
             let url = url.to_string();
-            let now = self.in_force();
             let mut tabs = self.tabs.borrow_mut();
-            let host = crate::data::page_icons::host_key;
-            let new_host = host(&tabs[i].state.page_url) != host(&url);
-            let state = &mut tabs[i].state;
-            match &mut state.loaded {
-                None => state.loaded = Some(now),
-                Some(loaded) => {
-                    // A loading tab commits a new document, which took what is in force.
-                    if state.loading {
-                        loaded.reload(&now);
-                    }
-                    // A new host gets a new runtime, which starts with the preset of now.
-                    if new_host {
-                        loaded.js_preset = now.js_preset;
-                    }
-                }
-            }
             tabs[i].state.page_url = url.clone();
             tabs[i].state.heading = None;
             // A placeholder is no visit.
@@ -186,26 +141,6 @@ impl servo::WebViewDelegate for AppBrowserInner {
         }
     }
 
-    fn notify_favicon_changed(&self, webview: WebView) {
-        if !self.page_icons.get() {
-            return;
-        }
-        let Some(i) = self.tab_index(webview.id()) else {
-            return;
-        };
-        let favicon = webview
-            .favicon()
-            .and_then(|image| Favicon::from_image(&image));
-        let mut tabs = self.tabs.borrow_mut();
-        if let Some(icon) = &favicon {
-            self.new_icons
-                .push((tabs[i].state.page_url.clone(), icon.clone()));
-        }
-        tabs[i].favicon = favicon;
-        drop(tabs);
-        self.event_sender.send(UserEvent::BrowserFrameReady);
-    }
-
     /// Without this Servo answers `screen.width`, `availWidth` and `outerWidth`
     /// with zeroes, and a page that branches on them takes its narrowest layout.
     fn screen_geometry(&self, _webview: WebView) -> Option<servo::ScreenGeometry> {
@@ -235,21 +170,12 @@ impl servo::WebViewDelegate for AppBrowserInner {
     /// Deny those navigations and queue the URL for our own fetch instead (see
     /// [`crate::data::downloads`]). Everything else proceeds normally.
     fn request_navigation(&self, webview: WebView, request: servo::NavigationRequest) {
-        if !self.kiosk_allows(&request.url) {
-            log::info!("kiosk: refused a navigation to {}", request.url);
-            request.deny();
-            return;
-        }
         if !self.is_download_url(&request.url) {
             request.allow();
             return;
         }
         let url = request.url.clone();
         request.deny();
-        if self.kiosk() {
-            log::info!("kiosk: refused a download of {url}");
-            return;
-        }
         let referer = self
             .tab_index(webview.id())
             .and_then(|i| referer_for(&self.tabs.borrow()[i].state.page_url));
@@ -257,13 +183,22 @@ impl servo::WebViewDelegate for AppBrowserInner {
     }
 
     /// An IME request marks "the user is typing", which mutes plain-key
-    /// shortcuts; we show no keyboard for it. Select pickers and JS dialogs are
+    /// shortcuts, and leaves the field for unslot's keyboard. Select pickers and JS dialogs are
     /// queued for the prompt overlay, and the rest dismissed with their defaults.
     fn show_embedder_control(&self, _webview: WebView, control: servo::EmbedderControl) {
         match control {
             servo::EmbedderControl::InputMethod(ime) => {
                 self.ime_control.set(Some(ime.id()));
                 self.ime_allows_keyboard.set(ime.allow_virtual_keyboard());
+                if ime.allow_virtual_keyboard() {
+                    let (at, scale) = (ime.position(), self.hidpi.get());
+                    self.text_input.replace(Some(TextInput {
+                        text: ime.text().to_string(),
+                        kind: ime.input_method_type(),
+                        multiline: ime.multiline(),
+                        span: (at.min.y as f32 / scale, at.max.y as f32 / scale),
+                    }));
+                }
             }
             servo::EmbedderControl::SelectElement(_) | servo::EmbedderControl::SimpleDialog(_) => {
                 self.embedder_controls.push(control);
@@ -286,10 +221,6 @@ impl servo::WebViewDelegate for AppBrowserInner {
     /// Servo destroys it immediately unless we keep a live handle, so it must go
     /// into `tabs`; it drives its own navigation, so no URL is set.
     fn request_create_new(&self, parent_webview: WebView, request: servo::CreateNewWebViewRequest) {
-        if self.kiosk() {
-            log::info!("kiosk: refused a page-opened tab");
-            return;
-        }
         // A page must not evict a tab of the user's, so the popup is declined
         // at the cap — except at one, where declining is a dead link.
         let replaces = self.max_tabs.get() == 1;
@@ -306,18 +237,14 @@ impl servo::WebViewDelegate for AppBrowserInner {
             parent_webview.gamepad_delegate(),
         );
 
-        // A game's popup stays in the game, and a launched bookmark's in the
-        // bookmark; a reader view is the opener's own.
-        let (mode, launched, space) = match self.tab_index(parent_webview.id()) {
+        // A launched bookmark's popup stays in the bookmark; a reader view is
+        // the opener's own.
+        let (launched, space) = match self.tab_index(parent_webview.id()) {
             Some(i) => {
                 let parent = &self.tabs.borrow()[i];
-                let mode = match parent.state.mode {
-                    TabMode::Game => TabMode::Game,
-                    TabMode::Page | TabMode::Reader => TabMode::Page,
-                };
-                (mode, parent.state.launched.clone(), parent.space)
+                (parent.state.launched.clone(), parent.space)
             }
-            None => (TabMode::Page, None, self.current_space()),
+            None => (None, self.current_space()),
         };
         // Dropping a `WebView` closes it in Servo, so the tab it replaces goes
         // with it rather than lingering behind the cap.
@@ -327,16 +254,12 @@ impl servo::WebViewDelegate for AppBrowserInner {
         self.adopt_tab(Tab {
             webview,
             state: BrowserState {
-                mode,
                 launched,
                 ..BrowserState::default()
             },
             space,
             page_images: RefCell::default(),
-            favicon: None,
             shown: Cell::default(),
-            thumbnail: None,
-            painted: Cell::default(),
             opened_home: false,
             cleaned: RefCell::default(),
         });
@@ -350,22 +273,10 @@ impl servo::WebViewDelegate for AppBrowserInner {
         let req = load.request();
         let url = req.url.as_url().clone();
 
-        if req.is_for_main_frame {
-            self.kiosk_admit(&url);
-        }
-
-        // Ahead of adblock and the image cap.
-        if let Some(site) = self.local_site.as_ref().filter(|site| site.owns(&url)) {
-            site.serve(load);
-            return;
-        }
-
         // The injected capture script signals a waiting file by loading this URL,
         // which names no real host; the bytes come back over `evaluate_javascript`.
         if url.as_str().starts_with(super::blob_download::PING_URL) {
-            if !self.kiosk() {
-                self.blob_pings.push(webview);
-            }
+            self.blob_pings.push(webview);
             finish_intercepted(load, servo::WebResourceResponse::new(url), Vec::new());
             return;
         }
@@ -395,9 +306,6 @@ impl servo::WebViewDelegate for AppBrowserInner {
         // Built-in pages, answered here and never fetched.
         let builtin = match req.is_for_main_frame {
             true if super::pages::home::is_home(&url) => Some(super::pages::home::render()),
-            true if super::pages::junk_surfer::is_junk_surfer(&url) => {
-                Some(super::pages::junk_surfer::render())
-            }
             true if super::pages::about::is_about(&url) => Some(super::pages::about::render()),
             true if super::pages::unloaded::is_unloaded(&url) => {
                 Some(super::pages::unloaded::render(&url))
@@ -418,7 +326,6 @@ impl servo::WebViewDelegate for AppBrowserInner {
             if req.is_for_main_frame {
                 let tab = &mut self.tabs.borrow_mut()[i];
                 tab.page_images.get_mut().clear();
-                tab.favicon = None;
                 if tab.state.mode == TabMode::Reader {
                     tab.state.mode = TabMode::Page;
                 }
@@ -456,7 +363,7 @@ impl servo::WebViewDelegate for AppBrowserInner {
 
 impl servo::GamepadDelegate for AppBrowserInner {
     /// Queued for the main loop, which owns the SDL controllers this must play
-    /// on (see [`crate::event::handler::AppEventHandler::haptic`]).
+    /// on (see [`crate::shell`]).
     fn handle_haptic_effect_request(&self, request: servo::GamepadHapticEffectRequest) {
         if !self.haptics.get() {
             // Only a document told rumble was supported before the toggle flipped

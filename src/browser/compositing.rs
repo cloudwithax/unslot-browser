@@ -8,9 +8,6 @@ impl AppBrowser {
     /// Spin the Servo event loop once, running delegate callbacks and updating paint output.
     #[inline]
     pub fn pump_event_loop(&self) {
-        if let Some(local) = &self.inner.local_site {
-            local.finish_ready();
-        }
         self.inner.servo.spin_event_loop();
     }
 
@@ -23,9 +20,6 @@ impl AppBrowser {
         if let Some(tab) = self.inner.active_webview() {
             self.inner.repaint_pending.set(false);
             tab.paint();
-            if let Some(tab) = self.inner.tabs.borrow().get(self.inner.active.get()) {
-                tab.painted.set(true);
-            }
             return true;
         }
 

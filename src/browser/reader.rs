@@ -34,20 +34,6 @@ impl AppBrowser {
         self.run_reader(false);
     }
 
-    /// Show the active page in reader view when `on`, else as the page; a page
-    /// already shown that way, or a game, is left as it is.
-    pub fn set_reader(&self, on: bool) {
-        let mode = self.mode();
-        if mode != TabMode::Game && (mode == TabMode::Reader) != on {
-            self.toggle_reader();
-        }
-    }
-
-    /// Enter reader view on the active page when it reads as an article.
-    pub fn enter_reader_if_article(&self) {
-        self.run_reader(true);
-    }
-
     /// Run the toggle on the active page; `article_only` keeps it from a page
     /// that does not read as an article and from leaving reader view.
     fn run_reader(&self, article_only: bool) {

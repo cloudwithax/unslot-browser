@@ -1,7 +1,7 @@
 //! servo-media backend: real WebAudio and `<audio>` output through SDL2.
 //!
 //! Servo's only real backend needs GStreamer, absent from the handheld firmwares,
-//! so retsurf registers its own before Servo installs the dummy. The audio graph is
+//! so the browser registers its own before Servo installs the dummy. The audio graph is
 //! backend-independent, so WebAudio only needed somewhere for the rendered blocks to
 //! go (see [`sink`]) and a decoder for `decodeAudioData` (see [`decoder`]);
 //! `<audio>` gets a demuxing [`Player`] on symphonia (see [`player`]). Both reach

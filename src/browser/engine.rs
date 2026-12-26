@@ -240,7 +240,7 @@ pub(super) fn shell_background(page_theme: PageTheme) -> [f64; 4] {
     }
 }
 
-/// The UA string Servo browses with; retsurf's own download fetches send the
+/// The UA string Servo browses with; the browser's own download fetches send the
 /// same one so servers see a single client (see [`crate::data::downloads`]).
 pub fn effective_user_agent(config: &BrowserConfig) -> String {
     resolve_user_agent(&config.user_agent)

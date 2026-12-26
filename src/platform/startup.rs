@@ -62,7 +62,7 @@ pub fn prepare(config: &mut AppConfig) {
     }
 
     // Without this hint SDL lets Android background the activity on Back; with
-    // it the button arrives as an AC_BACK key (mapped in crate::event::keyboard).
+    // it the button arrives as an AC_BACK key.
     // SAFETY: before SDL or the engine start any thread.
     #[cfg(target_os = "android")]
     unsafe {

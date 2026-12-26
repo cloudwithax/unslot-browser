@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Measure retsurf's memory on one page, optionally under a cgroup ceiling.
+# Measure the browser's memory on one page, optionally under a cgroup ceiling.
 #
 #   tools/memory-gate.sh <url> [mem_max] [swap_max] [seconds]
 #
@@ -20,7 +20,7 @@ swap=${3:-250M}
 secs=${4:-120}
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
-bin=$repo/target/release/retsurf
+bin=$repo/target/release/unslot-browser
 [ -x "$bin" ] || { echo "no release build at $bin (cargo build --release)" >&2; exit 1; }
 
 display=:83
@@ -56,7 +56,7 @@ fi
 
 peak_rss=0 peak_mem=0 peak_swap=0 peak_stall=0 cg=""
 for _ in $(seq 1 "$secs"); do
-  pid=$(pgrep -f "target/release/retsurf" | head -1)
+  pid=$(pgrep -f "target/release/unslot-browser" | head -1)
   [ -z "$pid" ] && break
   rss=$(ps -o rss= -p "$pid" 2>/dev/null | tr -d ' ')
   [ -n "$rss" ] && [ "$rss" -gt "$peak_rss" ] && peak_rss=$rss
@@ -74,8 +74,8 @@ for _ in $(seq 1 "$secs"); do
   sleep 1
 done
 
-shot=${TMPDIR:-/tmp}/retsurf-memory-gate.png
-pid=$(pgrep -f "target/release/retsurf" | head -1)
+shot=${TMPDIR:-/tmp}/unslot-browser-memory-gate.png
+pid=$(pgrep -f "target/release/unslot-browser" | head -1)
 if [ -n "$pid" ]; then
   verdict="alive after ${secs}s"
   # Survival alone does not show the page drew.
@@ -85,7 +85,7 @@ else
   verdict="DIED before ${secs}s"
 fi
 sleep 1
-pkill -f "target/release/retsurf" 2>/dev/null
+pkill -f "target/release/unslot-browser" 2>/dev/null
 
 echo "page: $url"
 echo "verdict: $verdict"

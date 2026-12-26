@@ -1,5 +1,5 @@
 //! Shared HTTP for everything the app fetches on its own behalf — the download
-//! worker ([`crate::data::downloads`]), the self-updater ([`crate::update`]) and
+//! worker ([`crate::data::downloads`]), and
 //! the adblock filter lists: one agent with pre-body deadlines, request
 //! construction, and chunked streaming with a throttled progress callback.
 //! Per-chunk work (hashing, cancellation, notifying the main loop) stays with
@@ -18,7 +18,7 @@ const READ_TIMEOUT: Duration = Duration::from_secs(60);
 /// How the app identifies itself when fetching for itself rather than for a
 /// page (the GitHub API 403s a request without one). Fetches on a page's
 /// behalf send the browser's own User-Agent instead.
-pub const USER_AGENT: &str = concat!("retsurf/", env!("CARGO_PKG_VERSION"));
+pub const USER_AGENT: &str = concat!("unslot-browser/", env!("CARGO_PKG_VERSION"));
 
 /// The shared agent, with per-phase deadlines and a per-read one, so no fetch
 /// hangs on a peer that stops sending, before its body or within it.

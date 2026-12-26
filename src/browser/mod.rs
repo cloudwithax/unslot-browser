@@ -5,8 +5,7 @@
 //! [`delegate`]; address-bar text interpretation in [`url`]. Around those:
 //! [`engine`] (Servo construction and prefs), [`memory`] (reports and heap
 //! profile), [`pads`] (what the page knows of the gamepads), [`pages::home`] /
-//! [`reader`] (the built-in pages), [`game::scaling`] (a game sized to the screen),
-//! [`game::textures`] (a game's textures shrunk to a limit),
+//! [`reader`] (the built-in pages),
 //! [`blob_download`] and [`page_theme`] (user-content scripts), [`filter::adblock`] and
 //! [`filter::content_filter`] (load filtering).
 
@@ -16,34 +15,22 @@ mod command;
 mod compositing;
 mod delegate;
 mod engine;
-mod favicon;
 pub mod filter;
-mod game;
 mod input;
-mod local_site;
 pub mod memory;
 mod page_theme;
-mod page_values;
 mod pages;
 mod reader;
 mod tab_order;
 mod tabs;
-mod thumbnail;
 mod url;
 
 pub use command::BrowserCommand;
 pub use engine::effective_user_agent;
-pub use favicon::Favicon;
-pub use game::scaling::GameGeometry;
-use local_site::LocalServer;
-pub use local_site::LocalSite;
-pub use page_values::{PageValue, PageValues};
 pub use pages::about::ABOUT_URL;
 pub use pages::home::HOME_URL;
-pub use pages::junk_surfer::inline_game;
 pub use pages::unloaded::{Reason as UnloadReason, Unloaded};
-pub use thumbnail::Thumbnail;
-pub use url::try_into_url;
+pub use url::{host_key, try_into_url};
 
 mod pads;
 pub use pads::PadSlots;
@@ -53,17 +40,16 @@ use crate::platform::clipboard::Clipboard;
 use crate::{
     browser::filter::{adblock::Adblock, content_filter::ContentFilter},
     config::{
-        AppConfig, BrowserConfig, ExperimentalConfig, PageTheme, TabLayout,
+        AppConfig, BrowserConfig, ExperimentalConfig, PageTheme,
         js_preset::{self, JsPreset},
     },
     event::user::{FrameQueue, UserEvent, UserEventSender},
 };
 use servo::profile_traits::mem::MemoryReportResult;
-use servo::{DeviceIntRect, EventLoopWaker, RenderingContext, WebView};
+use servo::{EventLoopWaker, RenderingContext, WebView};
 use servo_base::generic_channel::GenericCallback;
 use std::{
     cell::{Cell, Ref, RefCell, RefMut},
-    collections::HashSet,
     rc::Rc,
     sync::{Arc, Mutex},
 };
@@ -79,8 +65,20 @@ const WASM_STREAMING_COMPAT_JS: &str = include_str!("assets/wasm_streaming_compa
 const GAMEPAD_COMPAT_JS: &str = include_str!("assets/gamepad_compat.js");
 /// The focused field scrolled back into view when the viewport shrinks under it.
 const FOCUS_IN_VIEW_JS: &str = include_str!("assets/focus_in_view.js");
+/// Pauses endless animations nobody sees: each tick repaints the whole page.
+const IDLE_ANIMATIONS_JS: &str = include_str!("assets/idle_animations.js");
 /// Caps WebGL's texture units; `WEBGL_TEXTURE_UNITS` is the cap.
 const WEBGL_TEXTURE_UNITS_JS: &str = include_str!("assets/webgl_texture_units.js");
+
+/// A page's text field, as the user stepped into it.
+#[derive(Clone, Debug)]
+pub struct TextInput {
+    pub text: String,
+    pub kind: servo::InputMethodType,
+    pub multiline: bool,
+    /// Its top and bottom in the web view, in the page's points.
+    pub span: (f32, f32),
+}
 
 /// Something the browser did on its own that the user should hear about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,8 +104,6 @@ pub struct BrowserState {
     /// Where a load of ours is taking the tab, until its URL commits or the
     /// load ends.
     heading: Option<String>,
-    /// What its page loaded with; `None` before its first page.
-    loaded: Option<PageValues>,
     /// Set when a load starts, cleared on ready state complete. Not Servo's
     /// [`servo::LoadStatus`] verbatim — see [`delegate`] for why.
     loading: bool,
@@ -133,9 +129,6 @@ pub enum TabMode {
     /// The article swapped in for the page. Any main-frame load ends it, which
     /// is also how it is left.
     Reader,
-    /// Game Mode: the page owns the input and the chrome hides. Outlives
-    /// navigation, and a tab the page opens inherits it.
-    Game,
 }
 
 impl BrowserState {
@@ -195,7 +188,6 @@ impl Default for BrowserState {
             draft: None,
             page_url: "".into(),
             heading: None,
-            loaded: None,
             loading: false,
             fullscreen: false,
             mode: TabMode::Page,
@@ -213,14 +205,6 @@ pub struct SpaceId(u32);
 /// The most spaces open at once.
 pub const MAX_SPACES: usize = 9;
 
-#[cfg(test)]
-impl SpaceId {
-    /// A space by a made-up id.
-    pub fn of(id: u32) -> Self {
-        Self(id)
-    }
-}
-
 /// One open tab: its WebView plus the toolbar state (URL text, load status) for
 /// that tab. All tabs share the single rendering context; only the active one is
 /// shown (see [`AppBrowser::switch_to`]).
@@ -233,16 +217,8 @@ struct Tab {
     /// navigations; per tab so a background load can't spend the visible
     /// page's budget.
     page_images: RefCell<filter::content_filter::PageImages>,
-    /// The page's icon, row-sized; dropped on top-level navigations, since
-    /// Servo keeps the previous page's until the new one names its own.
-    favicon: Option<Favicon>,
     /// When it was last shown or opened, as a count of both; `0` for neither.
     shown: Cell<u64>,
-    /// Its page as last painted, for the tab grid.
-    thumbnail: Option<Thumbnail>,
-    /// Whether the rendering context holds a frame of it: painted since it was
-    /// last shown.
-    painted: Cell<bool>,
     /// Whether its webview was built fetching Home.
     opened_home: bool,
     /// The clean address last served in place of a tracked one; a server that
@@ -258,10 +234,7 @@ impl Tab {
             state: BrowserState::loading(),
             space,
             page_images: RefCell::default(),
-            favicon: None,
             shown: Cell::new(0),
-            thumbnail: None,
-            painted: Cell::new(false),
             opened_home: url == pages::home::HOME_URL,
             cleaned: RefCell::default(),
         }
@@ -297,9 +270,6 @@ struct AppBrowserInner {
     visited: FrameQueue<String>,
     /// Titles pages gave themselves since the last drain, with their URL.
     titled: FrameQueue<(String, String)>,
-    /// Page icons that arrived since the last drain, with the URL of the page
-    /// that named them.
-    new_icons: FrameQueue<(String, Favicon)>,
     toasts: FrameQueue<BrowserToast>,
     /// Download navigations denied by [`delegate`], drained once per frame.
     download_requests: FrameQueue<DownloadRequest>,
@@ -318,21 +288,6 @@ struct AppBrowserInner {
     /// Lightweight-mode content filter (block images/media/fonts), consulted for
     /// every resource load. A `Cell` so a settings save can swap in new flags live.
     content_filter: Cell<ContentFilter>,
-    /// Clickable-element rects reported by the page for hint mode (see
-    /// [`AppBrowser::collect_hints`]), drained once by the main loop.
-    hint_rects: RefCell<Option<Vec<crate::overlay::hints::Hint>>>,
-    /// The [`game::scaling`] mode in force, so each change is applied once.
-    game_scaling: Cell<crate::config::Scaling>,
-    /// Its user script while a mode is on, kept so it can be detached again.
-    game_scaling_script: RefCell<Option<Rc<servo::UserScript>>>,
-    /// The scaled game's last reported geometry (see [`AppBrowser::game_geometry`]).
-    game_geometry: Cell<Option<game::scaling::GameGeometry>>,
-    /// When the page was last asked for it.
-    game_geometry_asked: Cell<Option<std::time::Instant>>,
-    /// The [`game::textures`] user script while a limit is on.
-    game_textures_script: RefCell<Option<Rc<servo::UserScript>>>,
-    /// The [`game::patches`] user scripts while they are on.
-    game_patch_scripts: RefCell<Vec<Rc<servo::UserScript>>>,
     /// The live IME request, present while an editable element on the page
     /// holds focus (see [`delegate`]). Plain-key keyboard shortcuts are
     /// suppressed while it's set so they can't hijack typing.
@@ -340,6 +295,8 @@ struct AppBrowserInner {
     /// Whether that request may raise a keyboard: false for a field focused
     /// before the user interacted with the page (autofocus).
     ime_allows_keyboard: Cell<bool>,
+    /// The field that request is for, until the shell opens its keyboard.
+    text_input: RefCell<Option<TextInput>>,
     /// Select pickers and JS dialogs the page opened (see [`delegate`]),
     /// drained once per frame by the main loop into the prompt overlay.
     embedder_controls: FrameQueue<servo::EmbedderControl>,
@@ -367,10 +324,6 @@ struct AppBrowserInner {
     font_size: Cell<u32>,
     /// The JS preset set in the engine prefs, by id and as resolved.
     js_applied: RefCell<Option<(String, JsPreset)>>,
-    /// `[interface] page_icons`: whether tabs keep their page's icon.
-    page_icons: Cell<bool>,
-    /// Whether tabs keep a picture of their page, which the tab grid shows.
-    thumbnails: Cell<bool>,
     /// The page theme's stylesheets, attached to `user_content` while the theme
     /// asks for them. Kept so they can be detached again.
     theme_sheets: page_theme::ThemeSheets,
@@ -393,11 +346,6 @@ struct AppBrowserInner {
     mem_report: Arc<Mutex<Option<MemoryReportResult>>>,
     /// Shared with every webview, so page fields and the chrome copy to one place.
     clipboard: Rc<Clipboard>,
-    /// A folder served under its own origin.
-    local_site: Option<LocalServer>,
-    /// In a kiosk session, the hosts that served a document, frames included:
-    /// the only ones a page may navigate to.
-    kiosk_hosts: RefCell<Option<HashSet<String>>>,
 }
 
 impl AppBrowserInner {
@@ -407,7 +355,6 @@ impl AppBrowserInner {
         event_sender: UserEventSender,
         adblock: Adblock,
         clipboard: Clipboard,
-        local_site: Option<LocalSite>,
         config: &AppConfig,
     ) -> Self {
         let browser = &config.browser;
@@ -449,13 +396,10 @@ impl AppBrowserInner {
             FOCUS_IN_VIEW_JS.to_string(),
             None,
         )));
-        let patch_scripts = match config.game_mode.patches {
-            true => game::patches::scripts(),
-            false => vec![],
-        };
-        for script in &patch_scripts {
-            user_content.add_script(script.clone());
-        }
+        user_content.add_script(Rc::new(servo::UserScript::new(
+            IDLE_ANIMATIONS_JS.to_string(),
+            None,
+        )));
         let theme_sheets = page_theme::ThemeSheets::new();
         theme_sheets.attach(&user_content, browser.page_theme);
         Self {
@@ -469,7 +413,6 @@ impl AppBrowserInner {
             // History entries only matter once a pass happens anyway.
             visited: FrameQueue::silent(event_sender.clone()),
             titled: FrameQueue::silent(event_sender.clone()),
-            new_icons: FrameQueue::silent(event_sender.clone()),
             toasts: FrameQueue::new(UserEvent::BrowserFrameReady, event_sender.clone()),
             download_requests: FrameQueue::new(UserEvent::DownloadUpdate, event_sender.clone()),
             blob_pings: FrameQueue::new(UserEvent::DownloadUpdate, event_sender.clone()),
@@ -481,15 +424,9 @@ impl AppBrowserInner {
             adblock,
             clean_links: Cell::new(config.privacy.clean_links),
             content_filter: Cell::new(content_filter),
-            hint_rects: RefCell::new(None),
-            game_scaling: Cell::new(crate::config::Scaling::None),
-            game_scaling_script: RefCell::new(None),
-            game_geometry: Cell::new(None),
-            game_geometry_asked: Cell::new(None),
-            game_textures_script: RefCell::new(None),
-            game_patch_scripts: RefCell::new(patch_scripts),
             ime_control: Cell::new(None),
             ime_allows_keyboard: Cell::new(false),
+            text_input: RefCell::new(None),
             embedder_controls: FrameQueue::new(UserEvent::ControlPending, event_sender.clone()),
             dismissed_controls: FrameQueue::new(UserEvent::ControlPending, event_sender.clone()),
             user_content,
@@ -500,8 +437,6 @@ impl AppBrowserInner {
             user_agent: RefCell::new(effective_user_agent(browser)),
             font_size: Cell::new(browser.page_font_size),
             js_applied: RefCell::new(None),
-            page_icons: Cell::new(config.interface.page_icons.shown()),
-            thumbnails: Cell::new(config.interface.tab_layout == TabLayout::Grid),
             theme_sheets,
             pads: RefCell::new(PadSlots::default()),
             haptics: Cell::new(haptics),
@@ -509,8 +444,6 @@ impl AppBrowserInner {
             screen: Cell::new(servo::ScreenGeometry::default()),
             mem_report: Arc::new(Mutex::new(None)),
             clipboard: Rc::new(clipboard),
-            local_site: local_site.map(|site| LocalServer::new(site, event_sender.clone())),
-            kiosk_hosts: RefCell::new(None),
             event_sender,
         }
     }
@@ -551,30 +484,8 @@ impl AppBrowserInner {
         webview
     }
 
-    /// Adopt `tab` as the new shown tab: hide the current one first (all tabs
-    /// share one rendering context, so only one may be shown at a time).
-    /// The id of the JS preset set in the engine prefs.
-    fn js_preset_id(&self) -> String {
-        self.js_applied
-            .borrow()
-            .as_ref()
-            .map_or_else(String::new, |(id, _)| id.clone())
-    }
-
-    /// The values a page loaded now would take.
-    fn in_force(&self) -> PageValues {
-        PageValues {
-            js_preset: self.js_preset_id(),
-            font_size: self.font_size.get(),
-            theme: self.page_theme.get(),
-            user_agent: self.user_agent.borrow().clone(),
-            adblock: self.adblock.enabled(),
-        }
-    }
-
     /// Show `tab`, put at the end of its space.
     fn adopt_tab(&self, tab: Tab) {
-        self.capture_active();
         if let Some(cur) = self.active_webview() {
             cur.hide();
             cur.set_focused(false);
@@ -597,9 +508,7 @@ impl AppBrowserInner {
             return;
         };
         self.stamp(tab);
-        if changed {
-            tab.painted.set(false);
-        }
+        if changed {}
     }
 
     /// A space of its own, for tabs to join.
@@ -607,15 +516,6 @@ impl AppBrowserInner {
         let made = self.spaces_made.get();
         self.spaces_made.set(made + 1);
         SpaceId(made)
-    }
-
-    /// A new space past the last of `spaces`, or the last once [`MAX_SPACES`]
-    /// are open.
-    fn space_past_last(&self, spaces: &[SpaceId]) -> SpaceId {
-        match (tab_order::space_count(spaces) < MAX_SPACES, spaces.last()) {
-            (false, Some(&last)) => last,
-            _ => self.new_space(),
-        }
     }
 
     /// The shown tab's space, or a new one with no tab open.
@@ -640,42 +540,6 @@ impl AppBrowserInner {
         let stamp = self.shows.get() + 1;
         self.shows.set(stamp);
         tab.shown.set(stamp);
-    }
-
-    /// Keep the shown tab's frame as its thumbnail, while thumbnails are on and
-    /// the rendering context holds its frame; Home keeps none, and a placeholder
-    /// keeps its page's.
-    fn capture_active(&self) {
-        if !self.thumbnails.get() {
-            return;
-        }
-        let index = self.active.get();
-        let (painted, home) = match self.tabs.borrow().get(index) {
-            Some(tab) if tab.state.unloaded.is_some() => return,
-            Some(tab) => (
-                tab.painted.get(),
-                tab.state.page_url == pages::home::HOME_URL,
-            ),
-            None => return,
-        };
-        let thumbnail = match (painted, home) {
-            (_, true) => None,
-            (false, false) => return,
-            (true, false) => {
-                let size = self.rendering_ctx.size();
-                let full = euclid::Size2D::new(size.width as i32, size.height as i32);
-                let frame = self
-                    .rendering_ctx
-                    .read_to_image(DeviceIntRect::from_size(full));
-                let Some(thumbnail) = frame.as_ref().and_then(Thumbnail::from_frame) else {
-                    return;
-                };
-                Some(thumbnail)
-            }
-        };
-        if let Some(tab) = self.tabs.borrow_mut().get_mut(index) {
-            tab.thumbnail = thumbnail;
-        }
     }
 
     /// The currently shown tab's webview, if any.
@@ -704,7 +568,6 @@ impl AppBrowser {
         rendering_ctx: Rc<dyn RenderingContext>,
         event_sender: UserEventSender,
         clipboard: Clipboard,
-        local_site: Option<LocalSite>,
         webgl_texture_units: Option<u32>,
         config: &AppConfig,
     ) -> Result<Self, String> {
@@ -724,7 +587,6 @@ impl AppBrowser {
             event_sender.clone(),
             Adblock::new(&config.adblock),
             clipboard,
-            local_site,
             config,
         );
         if let Some(units) = webgl_texture_units {
@@ -761,9 +623,11 @@ impl AppBrowser {
         })
     }
 
-    /// The clipboard the pages share, for the chrome's own fields.
-    pub fn clipboard(&self) -> &Clipboard {
-        &self.inner.clipboard
+    /// Whether it asks for the text caret there, as over a field.
+    pub fn points_at_text(&self) -> bool {
+        self.inner.active_webview().is_some_and(|tab| {
+            matches!(tab.cursor(), servo::Cursor::Named(servo::NamedCursor::Text))
+        })
     }
 
     /// What the active tab shows over its page.
@@ -772,44 +636,6 @@ impl AppBrowser {
         let tabs = self.inner.tabs.borrow();
         tabs.get(self.inner.active.get())
             .map_or(TabMode::Page, |tab| tab.state.mode)
-    }
-
-    pub fn set_mode(&self, mode: TabMode) {
-        let active = self.inner.active.get();
-        if let Some(tab) = self.inner.tabs.borrow_mut().get_mut(active) {
-            tab.state.mode = mode;
-        }
-    }
-
-    /// The bookmark the active tab runs, by id.
-    pub fn launched(&self) -> Option<String> {
-        self.state().launched.clone()
-    }
-
-    /// Hold the session to its first page: no new tabs or downloads, no
-    /// navigation off the hosts that page loaded, no browser commands but
-    /// leaving fullscreen. Call before the first tab opens.
-    pub fn set_kiosk(&self) {
-        *self.inner.kiosk_hosts.borrow_mut() = Some(HashSet::new());
-    }
-
-    pub fn set_launched(&self, id: Option<String>) {
-        let active = self.inner.active.get();
-        if let Some(tab) = self.inner.tabs.borrow_mut().get_mut(active) {
-            tab.state.launched = id;
-        }
-    }
-
-    /// Whether the active tab's page is due a look for reader view: loaded,
-    /// shown as the page, and not looked at yet.
-    pub fn reader_due(&self) -> bool {
-        let state = self.state();
-        !state.loading && state.mode == TabMode::Page && state.reader_checked != state.page_url
-    }
-
-    #[inline]
-    pub fn in_game_mode(&self) -> bool {
-        self.mode() == TabMode::Game
     }
 
     /// Whether the active tab's page holds fullscreen, which hides the chrome.
@@ -873,8 +699,6 @@ impl AppBrowser {
         self.set_js_preset(config);
         // Binds later opens; the tabs already open stay.
         self.set_max_tabs(memory::tab_cap(config));
-        self.set_page_icons(config.interface.page_icons.shown());
-        self.set_thumbnails(config.interface.tab_layout == TabLayout::Grid);
     }
 
     /// Whether any tab is fetching, not just the shown one — a background tab's
@@ -904,13 +728,6 @@ impl AppBrowser {
     #[inline]
     pub fn take_toasts(&self) -> Vec<BrowserToast> {
         self.inner.toasts.take()
-    }
-
-    /// Take and clear the page icons that arrived since the last call, each
-    /// with the URL of its page.
-    #[inline]
-    pub fn take_new_icons(&self) -> Vec<(String, Favicon)> {
-        self.inner.new_icons.take()
     }
 
     /// Fetch `url` as a download, as a navigation to a file is; `false` when
@@ -981,31 +798,6 @@ impl AppBrowser {
         }
     }
 
-    /// Take a site's user agent, page theme and font size for later loads,
-    /// reloading nothing but, when `reload`, the shown tab if its page would now
-    /// differ.
-    pub fn adopt_site(&self, config: &AppConfig, reload: bool) {
-        let theme = config.browser.page_theme;
-        let old_theme = self.inner.page_theme.replace(theme);
-        let mut stale = false;
-        if old_theme != theme {
-            stale |= self.inner.retheme(old_theme, theme);
-            if let Some(webview) = self.inner.active_webview() {
-                webview.notify_theme_change(engine::theme(theme));
-            }
-        }
-        stale |= self.take_user_agent(&config.browser);
-        self.set_page_font_size(config.browser.page_font_size);
-        stale |= self.stale_page_values().contains(&PageValue::FontSize);
-        if reload
-            && stale
-            && let Some(webview) = self.inner.active_webview()
-        {
-            self.mark_loading();
-            webview.reload();
-        }
-    }
-
     /// Run `config`'s JS preset in the pages opened from now on.
     fn set_js_preset(&self, config: &AppConfig) {
         let id = &config.performance.js_preset;
@@ -1030,20 +822,6 @@ impl AppBrowser {
                 .servo
                 .set_preference(pref, servo::PrefValue::UInt(px));
         }
-    }
-
-    /// What the shown tab's page loaded with; `None` before its first page.
-    pub fn page_values(&self) -> Option<PageValues> {
-        self.state().loaded.clone()
-    }
-
-    /// The settings the shown tab's page loaded with another value of than the
-    /// one in force.
-    pub fn stale_page_values(&self) -> Vec<PageValue> {
-        self.state()
-            .loaded
-            .as_ref()
-            .map_or_else(Vec::new, |page| page.stale(&self.inner.in_force()))
     }
 
     /// Set the shown tab's page zoom.
@@ -1090,10 +868,9 @@ impl AppBrowser {
         self.inner.ime_control.get().is_some()
     }
 
-    /// Whether the focused editable element may raise an on-screen keyboard.
-    #[inline]
-    pub fn text_input_wants_keyboard(&self) -> bool {
-        self.text_input_focused() && self.inner.ime_allows_keyboard.get()
+    /// The field the user just stepped into, once.
+    pub fn take_text_input(&self) -> Option<TextInput> {
+        self.inner.text_input.take()
     }
 
     /// Clear every site's cookies and web storage, and the HTTP cache. The
@@ -1112,12 +889,6 @@ impl AppBrowser {
         manager.clear_cookies(None);
         self.inner.servo.network_manager().clear_cache();
         log::info!("cleared cookies, cache, storage of {} sites", sites.len());
-    }
-
-    /// Queue a write of the cookies, HSTS list and HTTP auth cache to disk. A
-    /// no-op with `persist_site_data` off.
-    pub fn persist_site_data(&self) {
-        self.inner.servo.site_data_manager().persist();
     }
 
     /// Move the memory HTTP cache into the disk cache and wait until it is written.

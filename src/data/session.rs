@@ -34,9 +34,6 @@ pub struct TabInfo {
     pub space: usize,
     /// Whether its space shows it: the tab shown or opened there last.
     pub current: bool,
-    pub favicon: Option<crate::browser::Favicon>,
-    /// Its page as last painted, kept for the tab grid.
-    pub thumbnail: Option<crate::browser::Thumbnail>,
 }
 
 /// On-disk shape (a TOML table can't be a bare array, so wrap the list).
@@ -158,11 +155,6 @@ impl Session {
         }
     }
 
-    /// The tabs to reopen, in their original order.
-    pub fn urls(&self) -> &[String] {
-        &self.saved.urls
-    }
-
     /// Persist a snapshot of the open tabs; an unchanged list writes nothing,
     /// so the throttle can call this every tick.
     pub fn record(&mut self, tabs: &[TabInfo]) {
@@ -243,8 +235,6 @@ mod tests {
             launched: false,
             space: 0,
             current: active,
-            favicon: None,
-            thumbnail: None,
         }
     }
 
@@ -384,18 +374,18 @@ mod tests {
     }
 
     #[test]
-    fn off_drops_the_saved_tabs() {
-        let dir = saved("off");
-        let reopen = load(&dir).reopen(false, not_asked);
-        assert_eq!(reopen, Reopen::Nothing);
-        assert!(load(&dir).urls().is_empty());
-    }
-
-    #[test]
     fn a_failure_with_no_tabs_saved_is_not_reported() {
         let dir = data_dir("empty");
         load(&dir).reopen(true, opens);
         let reopen = load(&dir).reopen(true, opens_none);
         assert_eq!(reopen, Reopen::Nothing);
+    }
+
+    #[test]
+    fn off_drops_the_saved_tabs() {
+        let dir = saved("off");
+        let reopen = load(&dir).reopen(false, not_asked);
+        assert_eq!(reopen, Reopen::Nothing);
+        assert!(load(&dir).saved.urls.is_empty());
     }
 }

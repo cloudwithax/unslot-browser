@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 const GUARD_FLAG: &str = "--swap-guard";
 /// Not the browser's name, so a kill by that name misses the guard; `comm` caps
 /// it at 15 bytes.
-const GUARD_NAME: &std::ffi::CStr = c"retsurf-swapgd";
+const GUARD_NAME: &std::ffi::CStr = c"unslot-swapgd";
 /// Sent once the changes are in place.
 const READY: &str = "ready";
 const STATE_FILE: &str = "swap-guard.state";
@@ -404,7 +404,7 @@ fn run(program: &str, args: &[&std::ffi::OsStr]) -> bool {
 /// Drops a failed write instead of panicking like `eprintln!`: stderr's reader
 /// may have died with the launcher.
 fn say(message: &str) {
-    let _ = writeln!(std::io::stderr(), "retsurf: {message}");
+    let _ = writeln!(std::io::stderr(), "unslot browser: {message}");
 }
 
 fn read_trimmed(path: &Path) -> Option<String> {

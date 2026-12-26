@@ -43,7 +43,8 @@ impl Default for BrowserConfig {
         Self {
             search_engine: search::default_name(),
             search_engines: search::defaults(),
-            user_agent: String::new(),
+            // The one that fits: sites send a small screen less to run.
+            user_agent: "mobile".into(),
             persist_site_data: true,
             restore_tabs: true,
             page_zoom: 1.0,

@@ -1745,14 +1745,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "egui-phosphor"
-version = "0.14.0"
-source = "git+https://github.com/mxmgorin/egui-phosphor?rev=2450b628806faca64859caae129972852216c2b1#2450b628806faca64859caae129972852216c2b1"
-dependencies = [
- "egui",
-]
-
-[[package]]
 name = "egui-sdl2"
 version = "0.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2216,6 +2208,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "fontdue"
+version = "0.9.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e796cb6894e6418daacea84b28dd4f98d3b32c74d5bb452ba1ecfbf5ad8e84ca"
+dependencies = [
+ "hashbrown 0.15.5",
+ "ttf-parser",
+]
+
+[[package]]
 name = "fontsan"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2418,11 +2420,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099"
 dependencies = [
  "cfg-if",
- "js-sys",
  "libc",
  "r-efi 6.0.0",
  "rand_core 0.10.1",
- "wasm-bindgen",
 ]
 
 [[package]]
@@ -2450,6 +2450,15 @@ name = "gimli"
 version = "0.32.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e629b9b98ef3dd8afe6ca2bd0f89306cec16d43d907889945bc5d6687f2f13c7"
+
+[[package]]
+name = "gl"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a94edab108827d67608095e269cf862e60d920f144a5026d3dbcfd8b877fb404"
+dependencies = [
+ "gl_generator",
+]
 
 [[package]]
 name = "gl_generator"
@@ -2645,6 +2654,8 @@ version = "0.15.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9229cfe53dfd69f0609a49f65461bd93001ea1ef889cd5529dd176593f5338a1"
 dependencies = [
+ "allocator-api2",
+ "equivalent",
  "foldhash 0.1.5",
 ]
 
@@ -2904,7 +2915,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d75e94d66081e4d8dcd098bd8dc5254800fea14a26389b298410158d834de167"
 dependencies = [
  "byteorder",
- "png",
+ "png 0.18.1",
 ]
 
 [[package]]
@@ -3356,7 +3367,7 @@ dependencies = [
  "image-webp",
  "moxcms",
  "num-traits",
- "png",
+ "png 0.18.1",
  "ravif",
  "rayon",
  "tiff",
@@ -3423,17 +3434,6 @@ checksum = "4250ce6452e92010fdf7268ccc5d14faa80bb12fc741938534c58f16804e03c7"
 dependencies = [
  "block-padding",
  "hybrid-array",
-]
-
-[[package]]
-name = "inputbind"
-version = "0.1.0"
-source = "git+https://github.com/mxmgorin/inputbind?rev=e33376b103bc49ea450eec54c251dfcdb251eb8b#e33376b103bc49ea450eec54c251dfcdb251eb8b"
-dependencies = [
- "log",
- "sdl2",
- "serde",
- "toml 1.1.6+spec-1.1.0",
 ]
 
 [[package]]
@@ -3692,6 +3692,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "jpeg-decoder"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "00810f1d8b74be64b13dbf3db89ac67740615d6c891f0e7b6179326533011a07"
+
+[[package]]
 name = "js-sys"
 version = "0.3.105"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3873,6 +3879,12 @@ checksum = "0fae87c125b03c1d2c0150c90365d7d6bcc53fb73a9acaef207d2d065860f062"
 dependencies = [
  "imgref",
 ]
+
+[[package]]
+name = "lz4_flex"
+version = "0.11.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13591d77a9b6d941f7e6fcade7f9dfd9e801308752bde50c0a9bb5852778c22c"
 
 [[package]]
 name = "mach2"
@@ -4284,18 +4296,6 @@ name = "new_debug_unreachable"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
-
-[[package]]
-name = "nix"
-version = "0.31.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cf20d2fde8ff38632c426f1165ed7436270b44f199fc55284c38276f9db47c3d"
-dependencies = [
- "bitflags 2.13.2",
- "cfg-if",
- "cfg_aliases",
- "libc",
-]
 
 [[package]]
 name = "no_std_io2"
@@ -5033,6 +5033,19 @@ dependencies = [
 
 [[package]]
 name = "png"
+version = "0.17.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "82151a2fc869e011c153adc57cf2789ccb8d9906ce52c0b39a6b5697749d7526"
+dependencies = [
+ "bitflags 1.3.2",
+ "crc32fast",
+ "fdeflate",
+ "flate2",
+ "miniz_oxide 0.8.9",
+]
+
+[[package]]
+name = "png"
 version = "0.18.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "60769b8b31b2a9f263dae2776c37b1b28ae246943cf719eb6946a1db05128a61"
@@ -5292,6 +5305,12 @@ name = "pxfm"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
+
+[[package]]
+name = "qrcode"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec"
 
 [[package]]
 name = "quick-error"
@@ -5597,15 +5616,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "67e3803f97b999e80cbf7c6ecdd07a8102204d92e1633cf48783720c521196bd"
 dependencies = [
  "bytemuck",
- "gif",
- "image-webp",
  "log",
  "pico-args",
  "rgb",
  "svgtypes",
  "tiny-skia",
  "usvg 0.48.1",
- "zune-jpeg",
 ]
 
 [[package]]
@@ -5624,67 +5640,6 @@ dependencies = [
  "tiny-skia",
  "usvg 0.50.0",
  "zune-jpeg",
-]
-
-[[package]]
-name = "retsurf"
-version = "0.14.0"
-dependencies = [
- "adblock",
- "android_logger",
- "base64 0.23.1",
- "brotli",
- "brotli-decompressor",
- "content-security-policy",
- "dpi",
- "egui-phosphor",
- "egui-sdl2",
- "env_logger",
- "euclid",
- "flate2",
- "gleam",
- "glow",
- "http",
- "inputbind",
- "jni",
- "keyboard-types",
- "libc",
- "log",
- "mime_guess",
- "openh264",
- "percent-encoding",
- "png",
- "resvg 0.48.1",
- "rubato",
- "rust-embed",
- "rustls",
- "sdl2",
- "sdl2-keyboard-types",
- "semver",
- "serde",
- "serde_json",
- "servo",
- "servo-allocator",
- "servo-base",
- "servo-malloc-size-of",
- "servo-media",
- "servo-media-dummy",
- "sha2 0.11.0",
- "surfman",
- "swgl",
- "symphonia",
- "toml 1.1.6+spec-1.1.0",
- "ureq",
- "url",
- "yuv",
- "zip",
-]
-
-[[package]]
-name = "retsurf-android"
-version = "0.14.0"
-dependencies = [
- "retsurf",
 ]
 
 [[package]]
@@ -7305,7 +7260,7 @@ dependencies = [
  "image",
  "log",
  "malloc_size_of_derive",
- "png",
+ "png 0.18.1",
  "serde",
  "servo-base",
  "servo-malloc-size-of",
@@ -7956,6 +7911,48 @@ name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
+
+[[package]]
+name = "slot-gfx"
+version = "0.1.0"
+dependencies = [
+ "gl",
+ "libc",
+ "libloading",
+]
+
+[[package]]
+name = "slot-input"
+version = "0.1.0"
+
+[[package]]
+name = "slot-power"
+version = "0.1.0"
+
+[[package]]
+name = "slot-store"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "lz4_flex",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "slot-ui"
+version = "0.1.0"
+dependencies = [
+ "fontdue",
+ "jpeg-decoder",
+ "png 0.17.16",
+ "qrcode",
+ "resvg 0.48.1",
+ "slot-gfx",
+ "slot-input",
+ "slot-power",
+ "slot-store",
+ "usvg 0.48.1",
+]
 
 [[package]]
 name = "slotmap"
@@ -8707,7 +8704,7 @@ dependencies = [
  "bytemuck",
  "cfg-if",
  "log",
- "png",
+ "png 0.18.1",
  "tiny-skia-path",
 ]
 
@@ -8999,6 +8996,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
+name = "ttf-parser"
+version = "0.25.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
+dependencies = [
+ "core_maths",
+]
+
+[[package]]
 name = "tungstenite"
 version = "0.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9015,12 +9021,6 @@ dependencies = [
  "sha1 0.11.0",
  "thiserror 2.0.20",
 ]
-
-[[package]]
-name = "typed-path"
-version = "0.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9ce898823d8cd0f028662d2f349694b1af0a5cc9be83f1d213a00d3147445e1e"
 
 [[package]]
 name = "typenum"
@@ -9143,6 +9143,56 @@ dependencies = [
 ]
 
 [[package]]
+name = "unslot-browser"
+version = "0.14.0"
+dependencies = [
+ "adblock",
+ "android_logger",
+ "base64 0.23.1",
+ "content-security-policy",
+ "dpi",
+ "egui-sdl2",
+ "env_logger",
+ "euclid",
+ "fontdue",
+ "gleam",
+ "glow",
+ "http",
+ "jni",
+ "keyboard-types",
+ "libc",
+ "log",
+ "openh264",
+ "percent-encoding",
+ "png 0.18.1",
+ "rubato",
+ "rust-embed",
+ "rustls",
+ "sdl2",
+ "sdl2-keyboard-types",
+ "serde",
+ "serde_json",
+ "servo",
+ "servo-allocator",
+ "servo-base",
+ "servo-malloc-size-of",
+ "servo-media",
+ "servo-media-dummy",
+ "slot-gfx",
+ "slot-input",
+ "slot-power",
+ "slot-store",
+ "slot-ui",
+ "surfman",
+ "swgl",
+ "symphonia",
+ "toml 1.1.6+spec-1.1.0",
+ "ureq",
+ "url",
+ "yuv",
+]
+
+[[package]]
 name = "untrusted"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9207,11 +9257,7 @@ version = "0.48.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "977d0a4abdef933f424a99fe09f95576e089b90aebc6f016a3bc813762493e91"
 dependencies = [
- "base64 0.23.1",
  "data-url",
- "flate2",
- "fontdb",
- "harfrust 0.12.0",
  "imagesize",
  "kurbo",
  "log",
@@ -9219,14 +9265,9 @@ dependencies = [
  "roxmltree 0.21.1",
  "simplecss",
  "siphasher",
- "skrifa 0.44.0",
  "strict-num",
  "svgtypes",
  "tiny-skia-path",
- "unicode-bidi",
- "unicode-script",
- "unicode-vo",
- "xmlwriter",
 ]
 
 [[package]]
@@ -9685,8 +9726,6 @@ dependencies = [
 [[package]]
 name = "webrender"
 version = "0.70.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b90e7e9f5be8b8e81a292dc5617bcb06661f5b110891499ff793ca55e364e0ca"
 dependencies = [
  "allocator-api2",
  "bincode",
@@ -10478,24 +10517,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "zip"
-version = "9.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eaeb7f16d2605b49aef586996ded29e65642fab7259a3077e537351df6d80426"
-dependencies = [
- "crc32fast",
- "flate2",
- "getrandom 0.4.3",
- "indexmap 2.14.2",
- "libc",
- "memchr",
- "nix",
- "typed-path",
- "windows-sys 0.61.2",
- "zopfli",
-]
-
-[[package]]
 name = "zlib-rs"
 version = "0.6.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10506,18 +10527,6 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
-
-[[package]]
-name = "zopfli"
-version = "0.8.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f05cd8797d63865425ff89b5c4a48804f35ba0ce8d125800027ad6017d2b5249"
-dependencies = [
- "bumpalo",
- "crc32fast",
- "log",
- "simd-adler32",
-]
 
 [[package]]
 name = "zstd"

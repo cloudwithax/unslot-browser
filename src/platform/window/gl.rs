@@ -1,7 +1,7 @@
-use super::{CompositeTiming, WindowBackend, apply_feathering, build_window, set_window_icon};
+use super::{WindowBackend, apply_feathering, build_window};
 use crate::config::DisplayConfig;
 use crate::platform::render::SdlRenderingContext;
-use egui_sdl2::{EguiGlow, EventResponse, egui};
+use egui_sdl2::{EguiGlow, egui};
 use gleam::gl::Gl;
 use sdl2::VideoSubsystem;
 use sdl2::sys;
@@ -29,8 +29,7 @@ fn open_gl_window(
     video_subsystem: &VideoSubsystem,
     config: &DisplayConfig,
 ) -> Result<(sdl2::video::Window, GLContext), String> {
-    let mut window = build_window(video_subsystem, config, true, None)?;
-    set_window_icon(&mut window);
+    let window = build_window(video_subsystem, config, true, None)?;
 
     let gl_context = window
         .gl_create_context()
@@ -194,14 +193,6 @@ impl WindowBackend for GlBackend {
         self.egui.run(run_ui);
     }
 
-    fn repaint_delay(&self) -> Duration {
-        self.egui.repaint_delay()
-    }
-
-    fn on_event(&mut self, event: &sdl2::event::Event) -> EventResponse {
-        self.egui.state.on_event(&self.window, event)
-    }
-
     #[cfg(target_os = "android")]
     fn sync_egui_window_size(&mut self) {
         self.egui.state.sync_window_size(&self.window);
@@ -212,13 +203,9 @@ impl WindowBackend for GlBackend {
         &mut self.window
     }
 
-    fn pointer_pos_in_points(&self) -> Option<egui::Pos2> {
-        self.egui.state.get_pointer_pos_in_points()
-    }
-
     /// The page is already in the FBO texture egui draws; the blit coordinates
     /// are the software backend's concern.
-    fn paint(&mut self, _page_at: (i32, i32), _page_painted: bool) -> Option<CompositeTiming> {
+    fn paint(&mut self, _page_at: (i32, i32), _page_painted: bool) {
         // Servo left its context current and our FBO bound; restore both before
         // egui issues any GL call.
         if let Err(err) = self.window.gl_make_current(&self.gl_context) {
@@ -240,7 +227,6 @@ impl WindowBackend for GlBackend {
             }
         }
         self.window.gl_swap_window();
-        None
     }
 
     fn frame_interval(&self) -> Option<Duration> {
@@ -253,10 +239,6 @@ impl WindowBackend for GlBackend {
 
     fn browser_texture(&self) -> Option<egui::TextureId> {
         Some(self.browser_tex)
-    }
-
-    fn page_gl_texture(&self) -> Option<glow::NativeTexture> {
-        Some(self.rendering_ctx.color_texture())
     }
 
     fn destroy(&mut self) {

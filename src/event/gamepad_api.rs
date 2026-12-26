@@ -1,8 +1,8 @@
 //! The page's view of the pad: SDL controller input in the Standard Gamepad
 //! mapping the Gamepad API defines.
 //!
-//! Separate from [`super::gamepad`], which resolves the same input into chrome
-//! actions. The API is polled (`navigator.getGamepads()`), so it consumes
+//! Separate from [`crate::shell`]'s pad, which resolves the same input into its
+//! own buttons. The API is polled (`navigator.getGamepads()`), so it consumes
 //! nothing — a button can drive the chrome and reach the page in the same press.
 
 use sdl2::controller::{Axis, Button};
@@ -50,33 +50,6 @@ pub fn button(slot: usize, button: Button, pressed: bool) -> Option<GamepadEvent
         GamepadIndex(slot),
         GamepadUpdateType::Button(standard_button(button)?, value),
     ))
-}
-
-/// The same edge for a button a map synthesized rather than a device producing
-/// it (`pad.<button>` targets). The triggers are analog in the mapping, and a
-/// press of one is the whole of its travel.
-pub fn mapped_button(slot: usize, pad: inputbind::Pad, pressed: bool) -> GamepadEvent {
-    use inputbind::Pad;
-    let index = match pad {
-        Pad::A => 0,
-        Pad::B => 1,
-        Pad::X => 2,
-        Pad::Y => 3,
-        Pad::L1 => 4,
-        Pad::R1 => 5,
-        Pad::L2 => 6,
-        Pad::R2 => 7,
-        Pad::Select => 8,
-        Pad::Start => 9,
-        Pad::L3 => 10,
-        Pad::R3 => 11,
-        Pad::Up => 12,
-        Pad::Down => 13,
-        Pad::Left => 14,
-        Pad::Right => 15,
-    };
-    let value = if pressed { 1.0 } else { 0.0 };
-    GamepadEvent::Updated(GamepadIndex(slot), GamepadUpdateType::Button(index, value))
 }
 
 /// A stick or trigger. Triggers are buttons 6 and 7 in the standard mapping,

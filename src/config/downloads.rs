@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use super::data_dir;
 
 /// File-download settings (`[downloads]` in the config). Servo has no download
-/// support, so retsurf intercepts navigations to file-like URLs and fetches them
+/// support, so the browser intercepts navigations to file-like URLs and fetches them
 /// itself — see [`crate::data::downloads`].
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]

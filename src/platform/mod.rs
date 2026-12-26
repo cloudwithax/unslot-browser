@@ -13,12 +13,6 @@ pub mod android;
 pub fn open_with_system(path: &str) -> Option<bool> {
     android::open_file(path)
 }
-
-/// No system app opens files for retsurf here.
-#[cfg(not(target_os = "android"))]
-pub fn open_with_system(_path: &str) -> Option<bool> {
-    None
-}
 pub mod clipboard;
 pub mod cpufreq;
 #[cfg(feature = "eink")]
@@ -32,5 +26,4 @@ pub mod resources;
 pub mod startup;
 #[cfg(all(target_os = "linux", not(target_os = "android")))]
 pub mod swap_guard;
-pub mod thread_cpu;
 pub mod window;

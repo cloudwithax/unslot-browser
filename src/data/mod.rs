@@ -1,25 +1,15 @@
-//! User data stores, all shaped alike: an in-memory list with a highlighted row
-//! for the Hub, persisted as TOML in the user data dir (see
-//! [`crate::config::data_dir`]). [`crate::overlay::hub`] owns one of each; [`crate::ui`]
-//! renders them.
+//! User data stores, all shaped alike: an in-memory list, persisted as TOML in the user data dir (see
+//! [`crate::config::data_dir`]). [`crate::shell`] owns one of each.
 
 pub mod bookmarks;
 pub mod clock;
 pub mod downloads;
 pub mod history;
 pub mod list;
-pub mod page_icons;
 pub mod session;
-pub mod tags;
 
 use crate::config;
-use crate::data::list::ListCursor;
 use serde::{Serialize, de::DeserializeOwned};
-
-/// Full path of a data file (`<file>`) in the user data dir.
-pub(super) fn data_path(file: &str) -> String {
-    DataDir::user().path(file)
-}
 
 /// A directory of data files, held with its trailing separator.
 struct DataDir(String);
@@ -81,36 +71,4 @@ pub(crate) fn write_atomic(path: &str, text: &str) -> std::io::Result<()> {
     let tmp = format!("{path}.tmp");
     std::fs::write(&tmp, text)?;
     std::fs::rename(&tmp, path)
-}
-
-/// A file stem for a typed name: lowercased, one dash per run of anything
-/// else, `fallback` for a name with nothing to keep, never one of `taken`.
-pub(crate) fn new_id(name: &str, taken: &[String], fallback: &str) -> String {
-    let slug: String = name
-        .chars()
-        .map(|c| match c.is_alphanumeric() {
-            true => c.to_lowercase().next().unwrap_or(c),
-            false => '-',
-        })
-        .collect();
-    let base: String = slug
-        .split('-')
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join("-");
-    let base = match base.is_empty() {
-        true => fallback.to_string(),
-        false => base,
-    };
-    if !taken.contains(&base) {
-        return base;
-    }
-    let mut n = 2;
-    loop {
-        let candidate = format!("{base}-{n}");
-        if !taken.contains(&candidate) {
-            return candidate;
-        }
-        n += 1;
-    }
 }

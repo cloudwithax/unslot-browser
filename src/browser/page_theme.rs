@@ -21,11 +21,11 @@ impl ThemeSheets {
     pub(super) fn new() -> Self {
         Self {
             light_scheme: sheet(
-                "retsurf://light-scheme.css",
+                "unslot://light-scheme.css",
                 include_str!("assets/light_scheme.css"),
             ),
             forced_dark: sheet(
-                "retsurf://forced-dark.css",
+                "unslot://forced-dark.css",
                 include_str!("assets/forced_dark.css"),
             ),
         }

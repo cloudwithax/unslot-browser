@@ -1,14 +1,13 @@
 use serde::{Deserialize, Serialize};
 
-/// Servo experimental web-platform features (`[experimental]`), which retsurf
+/// Servo experimental web-platform features (`[experimental]`), which the browser
 /// turns on after startup: Servo ships them off, but the modern web needs them.
-/// The bools are the source of truth; the settings preset is derived from them.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ExperimentalConfig {
     /// WebGL 2.0 (`dom_webgl2_enabled`) — GLES 3.0-class 3D.
     pub webgl2: bool,
-    /// WebGPU (`dom_webgpu_enabled`) — next-gen GPU API; off in Balanced.
+    /// WebGPU (`dom_webgpu_enabled`) — next-gen GPU API.
     pub webgpu: bool,
     /// OffscreenCanvas (`dom_offscreen_canvas_enabled`) — canvas off the main thread.
     pub offscreen_canvas: bool,
@@ -40,169 +39,25 @@ pub struct ExperimentalConfig {
     pub permissions: bool,
 }
 
+/// What the modern web cannot do without, and the graphics a handheld can run.
+/// WebGPU is immature; notifications, permissions and the clipboard gain
+/// little here.
 impl Default for ExperimentalConfig {
     fn default() -> Self {
-        ExperimentalPreset::Balanced.features()
-    }
-}
-
-/// A named bundle of experimental features (settings "Web features" row). Derived
-/// from [`ExperimentalConfig`]'s bools, not stored; `Custom` = matches no preset.
-/// Hand-rolled rather than `token_enum!`: `Custom` is derived-only.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ExperimentalPreset {
-    /// All features off — most stable, but breaks most modern sites.
-    Off,
-    /// Layout + compatibility essentials only (columns, container queries,
-    /// web fonts, IntersectionObserver, IndexedDB, navigator.storage,
-    /// adoptedStyleSheets); graphics and niche DOM APIs off.
-    Minimal,
-    /// Handheld default: the essentials plus WebGL2 + OffscreenCanvas.
-    Balanced,
-    /// Every feature on — maximum site compatibility, heaviest.
-    Full,
-    /// Derived: the bools match no named preset.
-    Custom,
-}
-
-impl ExperimentalPreset {
-    /// `(label, token)` for the settings Choice; `Custom` is excluded (derived only).
-    pub const CHOICES: &'static [(&'static str, &'static str)] = &[
-        ("Off", "off"),
-        ("Minimal", "minimal"),
-        ("Balanced", "balanced"),
-        ("Full", "full"),
-    ];
-
-    /// The real presets `detect` can return, in the order it tries them.
-    const NAMED: [ExperimentalPreset; 4] = [
-        ExperimentalPreset::Off,
-        ExperimentalPreset::Minimal,
-        ExperimentalPreset::Balanced,
-        ExperimentalPreset::Full,
-    ];
-
-    /// UI token; `Custom` is display-only (capitalized), the rest match `from_value`.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ExperimentalPreset::Off => "off",
-            ExperimentalPreset::Minimal => "minimal",
-            ExperimentalPreset::Balanced => "balanced",
-            ExperimentalPreset::Full => "full",
-            ExperimentalPreset::Custom => "Custom",
+        Self {
+            webgl2: true,
+            webgpu: false,
+            offscreen_canvas: true,
+            columns: true,
+            container_queries: true,
+            fontface: true,
+            intersection_observer: true,
+            indexeddb: true,
+            storage_manager: true,
+            adopted_stylesheets: true,
+            notification: false,
+            async_clipboard: false,
+            permissions: false,
         }
-    }
-
-    /// Parse a preset token; unknown -> `Balanced`. Never yields `Custom`.
-    pub fn from_value(s: &str) -> Self {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "off" => ExperimentalPreset::Off,
-            "minimal" => ExperimentalPreset::Minimal,
-            "full" => ExperimentalPreset::Full,
-            _ => ExperimentalPreset::Balanced,
-        }
-    }
-
-    /// The feature set this preset enables (`Custom` maps to `Balanced`).
-    pub fn features(self) -> ExperimentalConfig {
-        // Every feature at `on` — the one full spelling of the field list, so
-        // a new field cannot be missed in one of two copies.
-        let uniform = |on: bool| ExperimentalConfig {
-            webgl2: on,
-            webgpu: on,
-            offscreen_canvas: on,
-            columns: on,
-            container_queries: on,
-            fontface: on,
-            intersection_observer: on,
-            indexeddb: on,
-            storage_manager: on,
-            adopted_stylesheets: on,
-            notification: on,
-            async_clipboard: on,
-            permissions: on,
-        };
-        match self {
-            ExperimentalPreset::Full => uniform(true),
-            ExperimentalPreset::Off => uniform(false),
-            // Layout + compat essentials; graphics + niche DOM APIs off.
-            ExperimentalPreset::Minimal => ExperimentalConfig {
-                columns: true,
-                container_queries: true,
-                fontface: true,
-                intersection_observer: true,
-                indexeddb: true,
-                storage_manager: true,
-                adopted_stylesheets: true,
-                ..uniform(false)
-            },
-            // Handheld default: essentials + the graphics the hardware supports.
-            // WebGPU (immature), notifications/permissions/clipboard (low value) off.
-            ExperimentalPreset::Balanced | ExperimentalPreset::Custom => ExperimentalConfig {
-                webgl2: true,
-                offscreen_canvas: true,
-                ..ExperimentalPreset::Minimal.features()
-            },
-        }
-    }
-
-    /// Which named preset `exp` matches, or `Custom` if none.
-    pub fn detect(exp: &ExperimentalConfig) -> Self {
-        Self::NAMED
-            .into_iter()
-            .find(|p| p.features() == *exp)
-            .unwrap_or(ExperimentalPreset::Custom)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The default config is the Balanced preset: essentials + WebGL2/OffscreenCanvas,
-    /// with WebGPU and the niche DOM APIs off.
-    #[test]
-    fn default_is_balanced() {
-        let c = ExperimentalConfig::default();
-        assert!(c.columns && c.fontface && c.intersection_observer);
-        assert!(c.indexeddb && c.storage_manager && c.adopted_stylesheets);
-        assert!(c.webgl2 && c.offscreen_canvas);
-        assert!(!c.webgpu && !c.notification && !c.permissions && !c.async_clipboard);
-        assert_eq!(ExperimentalPreset::detect(&c), ExperimentalPreset::Balanced);
-    }
-
-    /// Every named preset round-trips, both features -> `detect` and
-    /// token -> `from_value`.
-    #[test]
-    fn named_presets_round_trip() {
-        for p in ExperimentalPreset::NAMED {
-            assert_eq!(ExperimentalPreset::detect(&p.features()), p, "{p:?}");
-            assert_eq!(ExperimentalPreset::from_value(p.as_str()), p, "{p:?}");
-        }
-    }
-
-    /// Hand-toggling one feature off a named preset reads back as `Custom`.
-    #[test]
-    fn hand_toggle_is_custom() {
-        let mut c = ExperimentalPreset::Full.features();
-        c.columns = false;
-        assert_eq!(ExperimentalPreset::detect(&c), ExperimentalPreset::Custom);
-    }
-
-    /// Token parse is lenient and unknown tokens fall back to Balanced.
-    #[test]
-    fn from_value_is_lenient() {
-        assert_eq!(
-            ExperimentalPreset::from_value(" OFF "),
-            ExperimentalPreset::Off
-        );
-        assert_eq!(
-            ExperimentalPreset::from_value("Full"),
-            ExperimentalPreset::Full
-        );
-        assert_eq!(
-            ExperimentalPreset::from_value("nonsense"),
-            ExperimentalPreset::Balanced
-        );
     }
 }

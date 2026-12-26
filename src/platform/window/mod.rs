@@ -1,10 +1,9 @@
 use crate::config::DisplayConfig;
-use egui_sdl2::{EventResponse, egui};
+use egui_sdl2::egui;
 use sdl2::video::WindowBuilder;
 use sdl2::{Sdl, VideoSubsystem};
 use servo::RenderingContext;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 mod gl;
@@ -14,34 +13,6 @@ mod software;
 use self::gl::GlBackend;
 #[cfg(feature = "software")]
 use self::software::SoftwareBackend;
-
-/// Per-step cost of a software frame (`[debug] frame_timing`).
-#[derive(Default, Clone, Copy)]
-pub struct CompositeTiming {
-    /// Page blit and clearing around it.
-    pub page: Duration,
-    /// egui shapes to triangles.
-    pub tessellate: Duration,
-    /// egui texture deltas (mostly the font atlas) to SDL textures.
-    pub textures: Duration,
-    /// Rasterizing the chrome's triangles.
-    pub chrome: Duration,
-    /// Composed surface to the presentation texture.
-    pub upload: Duration,
-    /// Presentation texture to the panel.
-    pub present: Duration,
-}
-
-impl CompositeTiming {
-    pub fn add(&mut self, other: Self) {
-        self.page += other.page;
-        self.tessellate += other.tessellate;
-        self.textures += other.textures;
-        self.chrome += other.chrome;
-        self.upload += other.upload;
-        self.present += other.present;
-    }
-}
 
 /// Stands in where the driver reports no refresh rate: every panel here is 60 Hz.
 const ASSUMED_PANEL_INTERVAL: Duration = Duration::from_micros(16_667);
@@ -53,14 +24,11 @@ trait WindowBackend {
     fn rendering_ctx(&self) -> Rc<dyn RenderingContext>;
     fn egui_ctx(&self) -> &egui::Context;
     fn run_ui(&mut self, run_ui: &mut dyn FnMut(&egui::Context));
-    fn repaint_delay(&self) -> Duration;
-    fn on_event(&mut self, event: &sdl2::event::Event) -> EventResponse;
     #[cfg(target_os = "android")]
     fn sync_egui_window_size(&mut self);
     #[cfg(target_os = "android")]
     fn window_mut(&mut self) -> &mut sdl2::video::Window;
-    fn pointer_pos_in_points(&self) -> Option<egui::Pos2>;
-    fn paint(&mut self, page_at: (i32, i32), page_painted: bool) -> Option<CompositeTiming>;
+    fn paint(&mut self, page_at: (i32, i32), page_painted: bool);
     fn frame_interval(&self) -> Option<Duration>;
     fn software_webgl(&self) -> bool;
     /// Frees native resources before an exit that skips drops; the backend is dead after.
@@ -69,16 +37,6 @@ trait WindowBackend {
     /// the page itself.
     fn browser_texture(&self) -> Option<egui::TextureId> {
         None
-    }
-    /// The page's GL texture; `None` where the backend composites the page.
-    fn page_gl_texture(&self) -> Option<glow::NativeTexture> {
-        None
-    }
-    /// Adopt an edited frame cap; a backend the swap interval paces ignores it.
-    fn set_max_fps(&mut self, _max_fps: u32) {}
-    /// Full-frame buffers kept in RAM; zero where they live in the driver.
-    fn compose_bytes(&self) -> usize {
-        0
     }
 }
 
@@ -89,14 +47,6 @@ pub struct AppWindow {
     backend: Box<dyn WindowBackend>,
     /// The size the window opened at — what [`Self::remembered_size`] measures against.
     initial_size: (u32, u32),
-}
-
-/// Set at window creation; false on the software renderer.
-static PAGE_SHADERS: AtomicBool = AtomicBool::new(false);
-
-/// Whether the renderer can draw the page through a shader.
-pub fn page_shaders() -> bool {
-    PAGE_SHADERS.load(Ordering::Relaxed)
 }
 
 impl AppWindow {
@@ -115,7 +65,6 @@ impl AppWindow {
             log::info!("gl: WebGL off in the config");
         }
         let backend = build_backend(&video_subsystem, config, max_fps, webgl, ctx_init)?;
-        PAGE_SHADERS.store(backend.page_gl_texture().is_some(), Ordering::Relaxed);
         let mut window = Self {
             video_subsystem,
             backend,
@@ -147,11 +96,6 @@ impl AppWindow {
         self.backend.browser_texture()
     }
 
-    /// The page's GL texture; `None` on the software backend.
-    pub fn page_gl_texture(&self) -> Option<glow::NativeTexture> {
-        self.backend.page_gl_texture()
-    }
-
     pub fn egui_ctx(&self) -> &egui::Context {
         self.backend.egui_ctx()
     }
@@ -161,18 +105,8 @@ impl AppWindow {
         self.backend.run_ui(&mut run_ui);
     }
 
-    /// How long until egui wants another frame, from the last [`Self::run_ui`].
-    pub fn repaint_delay(&self) -> Duration {
-        self.backend.repaint_delay()
-    }
-
-    /// Feed an SDL event to egui.
-    pub fn on_event(&mut self, event: &sdl2::event::Event) -> EventResponse {
-        self.backend.on_event(event)
-    }
-
     /// Refresh egui's cached window size from the live window, for the platforms
-    /// where SDL doesn't deliver a size-changed event (see [`crate::ui::AppUi`]).
+    /// where SDL doesn't deliver a size-changed event (as on Android).
     #[cfg(target_os = "android")]
     pub fn sync_egui_window_size(&mut self) {
         self.backend.sync_egui_window_size();
@@ -193,14 +127,10 @@ impl AppWindow {
         }
     }
 
-    pub fn pointer_pos_in_points(&self) -> Option<egui::Pos2> {
-        self.backend.pointer_pos_in_points()
-    }
-
     /// Paint the last [`Self::run_ui`] and present it. `page_at` is the web
     /// view's top-left in physical pixels; the software backend blits the page
-    /// there when `page_painted`. Only the software backend returns timing.
-    pub fn paint(&mut self, page_at: (i32, i32), page_painted: bool) -> Option<CompositeTiming> {
+    /// there when `page_painted`.
+    pub fn paint(&mut self, page_at: (i32, i32), page_painted: bool) {
         self.backend.paint(page_at, page_painted)
     }
 
@@ -209,12 +139,6 @@ impl AppWindow {
     /// asks for).
     pub fn frame_interval(&self) -> Option<Duration> {
         self.backend.frame_interval()
-    }
-
-    /// Adopt an edited frame cap (settings overlay). No-op on GL — the swap
-    /// interval paces it.
-    pub fn set_max_fps(&mut self, max_fps: u32) {
-        self.backend.set_max_fps(max_fps);
     }
 
     pub fn destroy(&mut self) {
@@ -274,11 +198,6 @@ impl AppWindow {
         let size = window.size();
         (!held && size != self.initial_size).then_some(size)
     }
-
-    /// Full-frame buffers kept in RAM; zero on GL, where they live in the driver.
-    pub fn compose_bytes(&self) -> usize {
-        self.backend.compose_bytes()
-    }
 }
 
 /// Feathering tessellates extra edge triangles — cheap on a GPU, costly in
@@ -336,7 +255,7 @@ fn build_window(
     let (w, h) = size
         .or_else(|| panel_size(video_subsystem))
         .unwrap_or((config.width, config.height));
-    let mut builder: WindowBuilder = video_subsystem.window("retsurf", w, h);
+    let mut builder: WindowBuilder = video_subsystem.window("unslot browser", w, h);
     if gl {
         builder.opengl();
     }
@@ -346,11 +265,15 @@ fn build_window(
         .map_err(|e| format!("failed to build window: {e}"))
 }
 
-/// The panel's own size on Miyoo drivers, where a smaller window is drawn
-/// centred with a black border (the Flip is 752x560, not the configured
-/// 640x480). `None` elsewhere, where the configured size is a real choice.
+/// The panel's own size on drivers that own the whole screen: Miyoo's, where a
+/// smaller window is drawn centred with a black border (the Flip is 752x560, not
+/// the configured 640x480), and the H700's `mali`, which stretches one to the
+/// panel's width. `None` elsewhere, where the configured size is a real choice.
 fn panel_size(video_subsystem: &VideoSubsystem) -> Option<(u32, u32)> {
-    if !matches!(video_subsystem.current_video_driver(), "Mini" | "mmiyoo") {
+    if !matches!(
+        video_subsystem.current_video_driver(),
+        "Mini" | "mmiyoo" | "mali"
+    ) {
         return None;
     }
     // Older builds of this driver leave the mode zeroed; treat an implausibly
@@ -361,49 +284,6 @@ fn panel_size(video_subsystem: &VideoSubsystem) -> Option<(u32, u32)> {
         log::info!("panel: {w}x{h} from the video driver");
         (w, h)
     })
-}
-
-/// Window icon from the bundled brand PNG (RGBA8). Best-effort: decode failures
-/// log and keep SDL's default.
-fn set_window_icon(window: &mut sdl2::video::Window) {
-    use sdl2::pixels::PixelFormatEnum;
-    static ICON_PNG: &[u8] = include_bytes!("../../../resources/icon.png");
-
-    // png 0.18's Decoder needs BufRead + Seek; a Cursor over the slice provides both.
-    let mut reader = match png::Decoder::new(std::io::Cursor::new(ICON_PNG)).read_info() {
-        Ok(r) => r,
-        Err(e) => return log::warn!("window icon: PNG header decode failed: {e}"),
-    };
-    let buf_size = match reader.output_buffer_size() {
-        Some(n) => n,
-        None => return log::warn!("window icon: PNG output buffer size overflow"),
-    };
-    let mut buf = vec![0u8; buf_size];
-    let info = match reader.next_frame(&mut buf) {
-        Ok(i) => i,
-        Err(e) => return log::warn!("window icon: PNG decode failed: {e}"),
-    };
-    if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
-        return log::warn!(
-            "window icon: unexpected PNG format {:?}/{:?}",
-            info.color_type,
-            info.bit_depth
-        );
-    }
-    // png emits R,G,B,A byte order, which is ABGR8888 on our (little-endian) targets.
-    let frame = &mut buf[..info.line_size * info.height as usize];
-    let surface = sdl2::surface::Surface::from_data(
-        frame,
-        info.width,
-        info.height,
-        info.line_size as u32,
-        PixelFormatEnum::ABGR8888,
-    );
-    match surface {
-        // SDL_SetWindowIcon copies the pixels, so the temporary surface can drop.
-        Ok(surface) => window.set_icon(surface),
-        Err(e) => log::warn!("window icon: surface build failed: {e}"),
-    }
 }
 
 /// Match SDL's text-input state to `active`, idempotently. On Android this
